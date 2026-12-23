@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { CountdownTime } from '@/types/types'
 
-const WEDDING_DATE = new Date('2027-06-14T15:00:00')
+// Début des célébrations : dot au village FOMOPEA, 22 juin 2027 à 17h
+const WEDDING_DATE = new Date('2027-06-22T17:00:00')
 
 export function useCountdown(): CountdownTime {
   const [time, setTime] = useState<CountdownTime>(calculate())

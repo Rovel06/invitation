@@ -1,6 +1,9 @@
+import { useState } from "react";
 import SectionReveal from "./SectionReveal";
 import DecoDivider from "./DecoDivider";
-import { MapPin, Clock } from "lucide-react";
+import Backdrop from "./Backdrop";
+import { FloralSprig } from "./Ornaments";
+import { ChevronDown, Clock, MapPin, Navigation } from "lucide-react";
 
 const LOCATIONS = [
   {
@@ -32,114 +35,129 @@ const LOCATIONS = [
 const getMapEmbedUrl = (query: string) =>
   `https://www.google.com/maps?q=${encodeURIComponent(query)}&z=14&output=embed`;
 
+function LocationCard({
+  location,
+  index,
+}: {
+  location: (typeof LOCATIONS)[number];
+  index: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const mapId = `map-${index}`;
+
+  return (
+    <article className="paper-card avoid-break overflow-hidden">
+      <div className="flex gap-4 p-5">
+        <span
+          className="font-display text-[2rem] font-light leading-none"
+          style={{ color: "hsl(var(--bleu-2))" }}
+          aria-hidden="true"
+        >
+          {String(index + 1).padStart(2, "0")}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3
+            className="font-display text-[1.3rem] font-semibold leading-tight"
+            style={{ color: "hsl(var(--bleu-1))" }}
+          >
+            {location.title}
+          </h3>
+          <p className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
+            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--bleu-2))]" strokeWidth={1.8} />
+            {location.address}
+          </p>
+          <p className="mt-1 flex items-start gap-2 text-sm text-muted-foreground">
+            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--bleu-2))]" strokeWidth={1.8} />
+            {location.time}
+          </p>
+
+          <div className="no-print mt-4 flex flex-wrap gap-2">
+            <a
+              href={`https://maps.google.com/?q=${encodeURIComponent(location.address)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85"
+              style={{ background: "hsl(var(--bleu-nuit))", color: "#fff" }}
+            >
+              <Navigation className="h-3 w-3" strokeWidth={2} />
+              Ouvrir dans Google Maps
+            </a>
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              aria-controls={mapId}
+              className="inline-flex items-center gap-1 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors hover:bg-[hsl(var(--bleu-ciel))]"
+              style={{ borderColor: "hsl(var(--input))", color: "hsl(var(--bleu-1))" }}
+            >
+              {open ? "Masquer la carte" : "Voir la carte"}
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+                strokeWidth={2}
+              />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {open && (
+        <div id={mapId} className="no-print aspect-[16/10] w-full border-t" style={{ borderColor: "hsl(var(--filet))" }}>
+          <iframe
+            width="100%"
+            height="100%"
+            style={{ border: 0 }}
+            referrerPolicy="no-referrer-when-downgrade"
+            src={getMapEmbedUrl(location.query)}
+            allowFullScreen
+            title={location.title}
+            loading="lazy"
+          />
+        </div>
+      )}
+    </article>
+  );
+}
+
 export default function InfoSection() {
   return (
     <section
       id="infos"
-      className="py-14 px-6 relative"
-      style={{ background: "hsl(var(--blue-ice))" }}
+      className="paper-grain relative px-5 pb-28 pt-20 sm:px-8 sm:pb-36 sm:pt-28 print:break-before-page print:py-8"
+      style={{ background: "hsl(var(--bleu-brume))" }}
     >
-      <div className="botanical-corner bl" />
-      <div className="botanical-corner br" />
-      <SectionReveal className="max-w-sm mx-auto">
+      <Backdrop
+        orbs={[
+          { x: "10%", y: "20%", size: 420, opacity: 0.35 },
+          { x: "90%", y: "50%", size: 440, tint: 4, opacity: 0.16 },
+          { x: "30%", y: "90%", size: 420, opacity: 0.3 },
+        ]}
+        art={[
+          { kind: "arches", side: "left", top: "40%", size: 240 },
+          { kind: "rings", side: "right", top: "26%", size: 300, rotate: -6 },
+        ]}
+      />
+      <FloralSprig className="absolute bottom-0 left-0 w-28 opacity-45 sm:w-36 xl:w-56" />
+      <FloralSprig flip="x" className="absolute bottom-0 right-0 w-28 opacity-45 sm:w-36 xl:w-56" />
+      <SectionReveal className="relative z-10 mx-auto max-w-sm sm:max-w-xl lg:max-w-5xl">
         <div className="text-center">
+          <p className="eyebrow" style={{ color: "hsl(var(--bleu-2))" }}>
+            Lieux &amp; horaires
+          </p>
           <h2
-            className="font-['Cormorant_Garamond'] text-3xl font-semibold"
-            style={{ color: "hsl(var(--blue-navy))" }}
+            className="mt-3 font-display text-[2.3rem] font-normal leading-tight sm:text-[3rem]"
+            style={{ color: "hsl(var(--bleu-1))" }}
           >
-            Informations pratiques
+            Informations
+            <br />
+            <em className="font-light">pratiques</em>
           </h2>
-          <DecoDivider label="Lieux & horaires" />
+          <DecoDivider className="mx-auto mt-6 w-56" />
         </div>
 
-        <div className="space-y-8">
-          {LOCATIONS.map((location) => (
-            <div key={location.title} className="space-y-3">
-              <div className="flex gap-4">
-                <div
-                  className="shrink-0 w-10 h-10 rounded-sm flex items-center justify-center"
-                  style={{
-                    border: "1.5px solid hsl(var(--blue-cobalt))",
-                    background: "hsl(var(--blue-pale))",
-                  }}
-                >
-                  <MapPin
-                    className="w-4 h-4"
-                    style={{ color: "hsl(var(--blue-cobalt))" }}
-                    strokeWidth={1.5}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <h3
-                    className="font-['Cormorant_Garamond'] text-lg font-semibold"
-                    style={{ color: "hsl(var(--blue-navy))" }}
-                  >
-                    {location.title}
-                  </h3>
-                  <p className="text-sm text-muted-foreground mt-0.5 leading-relaxed">
-                    {location.address}
-                  </p>
-                  <p className="text-sm text-muted-foreground mt-0.5 leading-relaxed">
-                    {location.time}
-                  </p>
-                  <a
-                    href={`https://maps.google.com/?q=${encodeURIComponent(location.address)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs underline underline-offset-4 hover:opacity-70 transition-opacity mt-1 inline-block"
-                    style={{ color: "hsl(var(--blue-cobalt))" }}
-                  >
-                    Ouvrir dans Google Maps →
-                  </a>
-                </div>
-              </div>
-
-              <div
-                className="rounded-sm overflow-hidden w-full aspect-[4/3]"
-                style={{ border: "1px solid hsl(var(--blue-pale))" }}
-              >
-                <iframe
-                  width="100%"
-                  height="100%"
-                  frameBorder="0"
-                  style={{ border: 0 }}
-                  referrerPolicy="no-referrer-when-downgrade"
-                  src={getMapEmbedUrl(location.query)}
-                  allowFullScreen
-                  title={location.title}
-                  loading="lazy"
-                />
-              </div>
-            </div>
+        <div className="mt-10 grid items-start gap-4 sm:mt-14 lg:grid-cols-2 lg:gap-6">
+          {LOCATIONS.map((location, i) => (
+            <LocationCard key={location.title} location={location} index={i} />
           ))}
-
-          <div className="flex gap-4">
-            <div
-              className="shrink-0 w-10 h-10 rounded-sm flex items-center justify-center"
-              style={{
-                border: "1.5px solid hsl(var(--blue-cobalt))",
-                background: "hsl(var(--blue-pale))",
-              }}
-            >
-              <Clock
-                className="w-4 h-4"
-                style={{ color: "hsl(var(--blue-cobalt))" }}
-                strokeWidth={1.5}
-              />
-            </div>
-            <div className="min-w-0">
-              <h3
-                className="font-['Cormorant_Garamond'] text-lg font-semibold"
-                style={{ color: "hsl(var(--blue-navy))" }}
-              >
-                Moment fort
-              </h3>
-              <p className="text-sm text-muted-foreground mt-0.5">
-                Deux célébrations inoubliables : un premier rendez-vous à
-                Dschang puis une journée festive à Yaoundé.
-              </p>
-            </div>
-          </div>
         </div>
       </SectionReveal>
     </section>

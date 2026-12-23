@@ -2,11 +2,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { submitRsvp } from "@/services/api";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import SectionReveal from "./SectionReveal";
-import DecoDivider from "./DecoDivider";
+import RsvpVideoLayer from "./RsvpVideoLayer";
+import { FloralSprig, PetalRain, WeddingRings } from "./Ornaments";
 import { Heart, X, CheckCircle2 } from "lucide-react";
 
 type Attending = "yes" | "no" | null;
@@ -125,488 +123,372 @@ export default function RsvpSection() {
     }
   }
 
+  const relationships = [
+    { id: "relationship_groom", value: "Famille du marié" },
+    { id: "relationship_bride", value: "Famille de la mariée" },
+    { id: "relationship_groom_colleague", value: "Collègue du marié" },
+    { id: "relationship_bride_colleague", value: "Collègue de la mariée" },
+    { id: "relationship_groom_friend", value: "Ami (e) du marié" },
+    { id: "relationship_bride_friend", value: "Ami (e) de la mariée" },
+  ];
+
+  const required = (
+    <span className="text-[hsl(var(--bleu-2))]" aria-hidden="true">
+      {" "}*
+    </span>
+  );
+
+  const errorText = (msg: string) =>
+    msg ? <p className="mt-1.5 text-xs text-destructive">{msg}</p> : null;
+
   return (
     <section
       id="rsvp"
-      className="py-14 px-6 relative"
-      style={{ background: "hsl(var(--blue-pale))" }}
+      className="no-print relative overflow-hidden px-5 py-20 sm:px-8 sm:py-28"
+      style={{
+        background:
+          "hsl(var(--bleu-nuit))",
+      }}
     >
-      <div className="botanical-corner bl" />
-      <div className="botanical-corner br" />
-      <SectionReveal className="max-w-sm mx-auto text-center">
+      <RsvpVideoLayer />
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-72"
+        style={{
+          background:
+            "radial-gradient(70% 100% at 50% 0%, hsl(var(--bleu-2) / 0.18), transparent 70%)",
+        }}
+      />
+      <PetalRain count={6} />
+      <FloralSprig tone="dark" className="absolute bottom-0 left-0 w-36 opacity-50 sm:w-64" />
+      <FloralSprig tone="dark" flip="x" className="absolute bottom-0 right-0 w-36 opacity-50 sm:w-64" />
+      <SectionReveal className="relative mx-auto max-w-sm text-center sm:max-w-2xl">
+        <WeddingRings width={88} className="mx-auto mb-4" />
+        <p className="eyebrow" style={{ color: "hsl(var(--bleu-5))" }}>
+          RSVP
+        </p>
         <h2
-          className="font-['Cormorant_Garamond'] text-3xl font-semibold"
-          style={{ color: "hsl(var(--blue-navy))" }}
+          className="mt-3 font-display text-[2.4rem] font-light italic leading-none sm:text-[3.2rem]"
+          style={{ color: "hsl(var(--bleu-brume))" }}
         >
           Votre Réponse
         </h2>
-        <p className="text-sm text-muted-foreground mt-2">
-          Merci de confirmer votre présence avant le{" "}
-          <strong>1er mai 2027</strong>
+        <p className="mt-4 text-sm" style={{ color: "hsl(var(--bleu-ciel) / 0.8)" }}>
+          Merci de confirmer votre présence avant le
         </p>
-        <DecoDivider label="RSVP" />
+        <p
+          className="mt-2 inline-block rounded-full px-4 py-1.5 font-display text-lg font-medium"
+          style={{
+            color: "hsl(var(--bleu-1))",
+            background: "linear-gradient(145deg, hsl(0 0% 100%), hsl(var(--bleu-5)))",
+          }}
+        >
+          <strong className="font-medium">1er mai 2027</strong>
+        </p>
 
-        {submitted ? (
-          <div className="flex flex-col items-center gap-4 py-8">
-            <CheckCircle2
-              className="w-12 h-12"
-              style={{ color: "hsl(var(--blue-cobalt))" }}
-              strokeWidth={1.5}
-            />
-            <p
-              className="font-['Cormorant_Garamond'] text-xl"
-              style={{ color: "hsl(var(--blue-navy))" }}
-            >
-              {attending === "yes"
-                ? "Avec joie, à très bientôt !"
-                : "Merci pour votre réponse."}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSubmitted(false);
-                setStatus("");
-                setName("");
-                setEmail("");
-                setPhone("");
-                setDrinkPreference("");
-                setCustomDrink("");
-                setBeerPreference("");
-                setRelationship("");
-                setAttending(null);
-                setMessage("");
-              }}
-              className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground transition-colors"
-            >
-              Modifier ma réponse
-            </button>
-          </div>
-        ) : (
-          <form
-            onSubmit={handleSubmit}
-            className="space-y-6 text-left mt-6"
-            noValidate
-          >
-            <div className="space-y-1">
-              <Label
-                htmlFor="guest_status"
-                className="text-sm font-medium text-foreground"
-              >
-                Statut <span className="text-primary">*</span>
-              </Label>
-              <select
-                id="guest_status"
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value);
-                  setStatusError("");
-                }}
-                className="flex h-9 w-full rounded-md border px-3 py-1 shadow-sm bg-background text-base"
-                style={{
-                  borderColor: "hsl(var(--blue-pale))",
-                  color: "hsl(var(--blue-navy))",
-                }}
-              >
-                <option value="">Choisir un statut</option>
-                <option value="M.">M.</option>
-                <option value="Mlle">Mlle</option>
-                <option value="M. & Mme">M. & Mme</option>
-              </select>
-              {statusError && (
-                <p className="text-xs text-destructive">{statusError}</p>
-              )}
-            </div>
-
-            {/* Name */}
-            <div className="space-y-1">
-              <Label
-                htmlFor="guest_name"
-                className="text-sm font-medium text-foreground"
-              >
-                Votre prénom et nom <span className="text-primary">*</span>
-              </Label>
-              <Input
-                id="guest_name"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setNameError("");
-                }}
-                placeholder="Ex. Marie Dupont"
-                className="bg-background border-border text-base"
-                style={
-                  {
-                    "--tw-ring-color": "hsl(var(--blue-cobalt))",
-                  } as React.CSSProperties
-                }
+        <div className="paper-card mt-8 p-6 text-left sm:mt-10 sm:p-10">
+          {submitted ? (
+            <div className="flex flex-col items-center gap-4 py-8 text-center">
+              <CheckCircle2
+                className="h-12 w-12"
+                style={{ color: "hsl(var(--bleu-2))" }}
+                strokeWidth={1.3}
               />
-              {nameError && (
-                <p className="text-xs text-destructive">{nameError}</p>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <Label
-                htmlFor="guest_email"
-                className="text-sm font-medium text-foreground"
-              >
-                Email <span className="text-primary">*</span>
-              </Label>
-              <Input
-                id="guest_email"
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setEmailError("");
+              <p className="font-display text-2xl italic" style={{ color: "hsl(var(--bleu-1))" }}>
+                {attending === "yes"
+                  ? "Avec joie, à très bientôt !"
+                  : "Merci pour votre réponse."}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitted(false);
+                  setStatus("");
+                  setName("");
+                  setEmail("");
+                  setPhone("");
+                  setDrinkPreference("");
+                  setCustomDrink("");
+                  setBeerPreference("");
+                  setRelationship("");
+                  setAttending(null);
+                  setMessage("");
                 }}
-                placeholder="Ex. marie.dupont@email.com"
-                className="bg-background border-border text-base"
-                style={
-                  {
-                    "--tw-ring-color": "hsl(var(--blue-cobalt))",
-                  } as React.CSSProperties
-                }
-              />
-              {emailError && (
-                <p className="text-xs text-destructive">{emailError}</p>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <Label
-                htmlFor="guest_phone"
-                className="text-sm font-medium text-foreground"
+                className="text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
               >
-                Numéro de téléphone <span className="text-primary">*</span>
-              </Label>
-              <Input
-                id="guest_phone"
-                type="tel"
-                value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  setPhoneError("");
-                }}
-                placeholder="Ex. +237 6XX XXX XXX"
-                className="bg-background border-border text-base"
-                style={
-                  {
-                    "--tw-ring-color": "hsl(var(--blue-cobalt))",
-                  } as React.CSSProperties
-                }
-              />
-              {phoneError && (
-                <p className="text-xs text-destructive">{phoneError}</p>
-              )}
+                Modifier ma réponse
+              </button>
             </div>
-
-            <div className="space-y-1">
-              <Label
-                htmlFor="drink_preference"
-                className="text-sm font-medium text-foreground"
-              >
-                Boisson souhaitée <span className="text-primary">*</span>
-              </Label>
-              <select
-                id="drink_preference"
-                value={drinkPreference}
-                onChange={(e) => {
-                  const nextValue = e.target.value;
-                  setDrinkPreference(nextValue);
-                  if (nextValue !== "Autre") {
-                    setCustomDrink("");
-                  }
-                  if (nextValue !== "Bières") {
-                    setBeerPreference("");
-                  }
-                  setDrinkError("");
-                }}
-                className="flex h-9 w-full rounded-md border px-3 py-1 shadow-sm bg-background text-base"
-                style={{
-                  borderColor: "hsl(var(--blue-pale))",
-                  color: "hsl(var(--blue-navy))",
-                }}
-              >
-                <option value="">Choisir une boisson</option>
-                <option value="Eau">Eau</option>
-                <option value="Jus de fruits">Jus de fruits</option>
-                <option value="Coca-Cola">Coca-Cola</option>
-                <option value="Bières">Bières</option>
-                <option value="Whisky">Whisky</option>
-                <option value="Champagne">Champagne</option>
-                <option value="Autre">Autre</option>
-              </select>
-
-              {drinkPreference === "Autre" && (
-                <div className="space-y-1 pt-1">
-                  <Label
-                    htmlFor="custom_drink"
-                    className="text-sm font-medium text-foreground"
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+              <div className="grid grid-cols-[7.5rem_1fr] gap-3 sm:grid-cols-[9rem_1fr]">
+                <div>
+                  <label htmlFor="guest_status" className="field-label">
+                    Statut{required}
+                  </label>
+                  <select
+                    id="guest_status"
+                    value={status}
+                    onChange={(e) => {
+                      setStatus(e.target.value);
+                      setStatusError("");
+                    }}
+                    className="field"
                   >
-                    Précisez votre boisson{" "}
-                    <span className="text-primary">*</span>
-                  </Label>
-                  <Input
-                    id="custom_drink"
-                    value={customDrink}
-                    onChange={(e) => {
-                      setCustomDrink(e.target.value);
-                      setDrinkError("");
-                    }}
-                    placeholder="Ex. Mojito, vin rouge..."
-                    className="bg-background border-border text-base"
-                    style={
-                      {
-                        "--tw-ring-color": "hsl(var(--blue-cobalt))",
-                      } as React.CSSProperties
-                    }
-                  />
+                    <option value="">Choisir</option>
+                    <option value="M.">M.</option>
+                    <option value="Mlle">Mlle</option>
+                    <option value="M. & Mme">M. & Mme</option>
+                  </select>
                 </div>
-              )}
-
-              {drinkPreference === "Bières" && (
-                <div className="space-y-1 pt-1">
-                  <Label
-                    htmlFor="beer_preference"
-                    className="text-sm font-medium text-foreground"
-                  >
-                    Précisez votre bière préférée{" "}
-                    <span className="text-primary">*</span>
-                  </Label>
-                  <Input
-                    id="beer_preference"
-                    value={beerPreference}
-                    onChange={(e) => {
-                      setBeerPreference(e.target.value);
-                      setDrinkError("");
-                    }}
-                    placeholder="Ex. Heineken, Primus..."
-                    className="bg-background border-border text-base"
-                    style={
-                      {
-                        "--tw-ring-color": "hsl(var(--blue-cobalt))",
-                      } as React.CSSProperties
-                    }
-                  />
-                </div>
-              )}
-
-              {drinkError && (
-                <p className="text-xs text-destructive">{drinkError}</p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label className="text-sm font-medium text-foreground">
-                Relation avec le couple <span className="text-primary">*</span>
-              </Label>
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
+                <div className="min-w-0">
+                  <label htmlFor="guest_name" className="field-label">
+                    Votre prénom et nom{required}
+                  </label>
                   <input
-                    id="relationship_groom"
-                    type="radio"
-                    name="relationship"
-                    value="Famille du marié"
-                    checked={relationship === "Famille du marié"}
+                    id="guest_name"
+                    value={name}
                     onChange={(e) => {
-                      setRelationship(e.target.value);
-                      setRelationshipError("");
+                      setName(e.target.value);
+                      setNameError("");
                     }}
+                    placeholder="Ex. Marie Dupont"
+                    className="field"
                   />
-                  <Label htmlFor="relationship_groom" className="text-sm">
-                    Famille du marié
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="relationship_bride"
-                    type="radio"
-                    name="relationship"
-                    value="Famille de la mariée"
-                    checked={relationship === "Famille de la mariée"}
-                    onChange={(e) => {
-                      setRelationship(e.target.value);
-                      setRelationshipError("");
-                    }}
-                  />
-                  <Label htmlFor="relationship_bride" className="text-sm">
-                    Famille de la mariée
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="relationship_groom_colleague"
-                    type="radio"
-                    name="relationship"
-                    value="Collègue du marié"
-                    checked={relationship === "Collègue du marié"}
-                    onChange={(e) => {
-                      setRelationship(e.target.value);
-                      setRelationshipError("");
-                    }}
-                  />
-                  <Label
-                    htmlFor="relationship_groom_colleague"
-                    className="text-sm"
-                  >
-                    Collègue du marié
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="relationship_bride_colleague"
-                    type="radio"
-                    name="relationship"
-                    value="Collègue de la mariée"
-                    checked={relationship === "Collègue de la mariée"}
-                    onChange={(e) => {
-                      setRelationship(e.target.value);
-                      setRelationshipError("");
-                    }}
-                  />
-                  <Label
-                    htmlFor="relationship_bride_colleague"
-                    className="text-sm"
-                  >
-                    Collègue de la mariée
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="relationship_groom_friend"
-                    type="radio"
-                    name="relationship"
-                    value="Ami (e) du marié"
-                    checked={relationship === "Ami (e) du marié"}
-                    onChange={(e) => {
-                      setRelationship(e.target.value);
-                      setRelationshipError("");
-                    }}
-                  />
-                  <Label
-                    htmlFor="relationship_groom_friend"
-                    className="text-sm"
-                  >
-                    Ami (e) du marié
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="relationship_bride_friend"
-                    type="radio"
-                    name="relationship"
-                    value="Ami (e) de la mariée"
-                    checked={relationship === "Ami (e) de la mariée"}
-                    onChange={(e) => {
-                      setRelationship(e.target.value);
-                      setRelationshipError("");
-                    }}
-                  />
-                  <Label
-                    htmlFor="relationship_bride_friend"
-                    className="text-sm"
-                  >
-                    Ami (e) de la mariée
-                  </Label>
                 </div>
               </div>
-              {relationshipError && (
-                <p className="text-xs text-destructive">{relationshipError}</p>
+              {(statusError || nameError) && (
+                <div className="-mt-3">
+                  {errorText(statusError)}
+                  {errorText(nameError)}
+                </div>
               )}
-            </div>
 
-            {/* Attending choice */}
-            <div className="space-y-2">
-              <Label className="text-sm font-medium text-foreground">
-                Serez-vous présent(e) ? <span className="text-primary">*</span>
-              </Label>
-              <div className="grid grid-cols-2 gap-3">
-                {/* Yes */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAttending("yes");
-                    setAttendingError("");
+              <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
+              <div>
+                <label htmlFor="guest_email" className="field-label">
+                  Email{required}
+                </label>
+                <input
+                  id="guest_email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setEmailError("");
                   }}
-                  className="flex items-center justify-center gap-2 py-3 rounded-sm border text-sm font-medium transition-all"
-                  style={
-                    attending === "yes"
-                      ? {
-                          background: "hsl(var(--blue-navy))",
-                          color: "#fff",
-                          borderColor: "hsl(var(--blue-navy))",
-                        }
-                      : {
-                          background: "hsl(var(--blue-ice))",
-                          color: "hsl(var(--blue-navy))",
-                          borderColor: "hsl(var(--blue-cobalt))",
-                        }
-                  }
-                >
-                  <Heart className="w-4 h-4" strokeWidth={1.5} />
-                  Avec plaisir
-                </button>
-                {/* No */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAttending("no");
-                    setAttendingError("");
-                  }}
-                  className="flex items-center justify-center gap-2 py-3 rounded-sm border text-sm font-medium transition-all"
-                  style={
-                    attending === "no"
-                      ? {
-                          background: "hsl(var(--blue-cobalt))",
-                          color: "#fff",
-                          borderColor: "hsl(var(--blue-cobalt))",
-                        }
-                      : {
-                          background: "hsl(var(--blue-ice))",
-                          color: "hsl(var(--blue-navy))",
-                          borderColor: "hsl(var(--blue-pale))",
-                        }
-                  }
-                >
-                  <X className="w-4 h-4" strokeWidth={1.5} />
-                  Dans l'impossibilité
-                </button>
+                  placeholder="Ex. marie.dupont@email.com"
+                  className="field"
+                />
+                {errorText(emailError)}
               </div>
-              {attendingError && (
-                <p className="text-xs text-destructive">{attendingError}</p>
-              )}
-            </div>
 
-            {/* Optional message */}
-            <div className="space-y-1">
-              <Label
-                htmlFor="message"
-                className="text-sm font-medium text-foreground"
+              <div>
+                <label htmlFor="guest_phone" className="field-label">
+                  Numéro de téléphone{required}
+                </label>
+                <input
+                  id="guest_phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    setPhoneError("");
+                  }}
+                  placeholder="Ex. +237 6XX XXX XXX"
+                  className="field"
+                />
+                {errorText(phoneError)}
+              </div>
+
+              </div>
+
+              <div>
+                <label htmlFor="drink_preference" className="field-label">
+                  Boisson souhaitée{required}
+                </label>
+                <select
+                  id="drink_preference"
+                  value={drinkPreference}
+                  onChange={(e) => {
+                    const nextValue = e.target.value;
+                    setDrinkPreference(nextValue);
+                    if (nextValue !== "Autre") {
+                      setCustomDrink("");
+                    }
+                    if (nextValue !== "Bières") {
+                      setBeerPreference("");
+                    }
+                    setDrinkError("");
+                  }}
+                  className="field"
+                >
+                  <option value="">Choisir une boisson</option>
+                  <option value="Eau">Eau</option>
+                  <option value="Jus de fruits">Jus de fruits</option>
+                  <option value="Coca-Cola">Coca-Cola</option>
+                  <option value="Bières">Bières</option>
+                  <option value="Whisky">Whisky</option>
+                  <option value="Champagne">Champagne</option>
+                  <option value="Autre">Autre</option>
+                </select>
+
+                {drinkPreference === "Autre" && (
+                  <div className="pt-3">
+                    <label htmlFor="custom_drink" className="field-label">
+                      Précisez votre boisson{required}
+                    </label>
+                    <input
+                      id="custom_drink"
+                      value={customDrink}
+                      onChange={(e) => {
+                        setCustomDrink(e.target.value);
+                        setDrinkError("");
+                      }}
+                      placeholder="Ex. Mojito, vin rouge..."
+                      className="field"
+                    />
+                  </div>
+                )}
+
+                {drinkPreference === "Bières" && (
+                  <div className="pt-3">
+                    <label htmlFor="beer_preference" className="field-label">
+                      Précisez votre bière préférée{required}
+                    </label>
+                    <input
+                      id="beer_preference"
+                      value={beerPreference}
+                      onChange={(e) => {
+                        setBeerPreference(e.target.value);
+                        setDrinkError("");
+                      }}
+                      placeholder="Ex. Heineken, Primus..."
+                      className="field"
+                    />
+                  </div>
+                )}
+
+                {errorText(drinkError)}
+              </div>
+
+              <fieldset>
+                <legend className="field-label">
+                  Relation avec le couple{required}
+                </legend>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {relationships.map((r) => (
+                    <div key={r.id}>
+                      <input
+                        id={r.id}
+                        type="radio"
+                        name="relationship"
+                        value={r.value}
+                        checked={relationship === r.value}
+                        onChange={(e) => {
+                          setRelationship(e.target.value);
+                          setRelationshipError("");
+                        }}
+                        className="peer sr-only"
+                      />
+                      <label htmlFor={r.id} className="choice-chip h-full">
+                        <span className="dot" aria-hidden="true" />
+                        <span className="leading-tight">{r.value}</span>
+                      </label>
+                    </div>
+                  ))}
+                </div>
+                {errorText(relationshipError)}
+              </fieldset>
+
+              <fieldset>
+                <legend className="field-label">
+                  Serez-vous présent(e) ?{required}
+                </legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={attending === "yes"}
+                    onClick={() => {
+                      setAttending("yes");
+                      setAttendingError("");
+                    }}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-[0.8rem] font-semibold transition-all min-[400px]:gap-2 min-[400px]:text-sm"
+                    style={
+                      attending === "yes"
+                        ? {
+                            background: "hsl(var(--bleu-nuit))",
+                            color: "#fff",
+                            borderColor: "hsl(var(--bleu-nuit))",
+                          }
+                        : {
+                            background: "#fff",
+                            color: "hsl(var(--bleu-1))",
+                            borderColor: "hsl(var(--input))",
+                          }
+                    }
+                  >
+                    <Heart className="h-4 w-4" strokeWidth={1.6} />
+                    Avec plaisir
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={attending === "no"}
+                    onClick={() => {
+                      setAttending("no");
+                      setAttendingError("");
+                    }}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-[0.8rem] font-semibold transition-all min-[400px]:gap-2 min-[400px]:text-sm"
+                    style={
+                      attending === "no"
+                        ? {
+                            background: "hsl(var(--bleu-nuit))",
+                            color: "#fff",
+                            borderColor: "hsl(var(--bleu-nuit))",
+                          }
+                        : {
+                            background: "#fff",
+                            color: "hsl(var(--bleu-1))",
+                            borderColor: "hsl(var(--input))",
+                          }
+                    }
+                  >
+                    <X className="h-4 w-4" strokeWidth={1.6} />
+                    Dans l'impossibilité
+                  </button>
+                </div>
+                {errorText(attendingError)}
+              </fieldset>
+
+              <div>
+                <label htmlFor="message" className="field-label">
+                  Un mot pour les mariés{" "}
+                  <span className="font-normal text-muted-foreground">(optionnel)</span>
+                </label>
+                <textarea
+                  id="message"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Vos vœux, un message..."
+                  rows={3}
+                  className="field resize-none"
+                />
+              </div>
+
+              <Button
+                type="submit"
+                disabled={submitting}
+                className="h-12 w-full rounded-full text-sm font-semibold tracking-[0.08em] transition-all active:scale-[0.98]"
+                style={{
+                  background: "linear-gradient(135deg, hsl(224 55% 30%), hsl(var(--bleu-nuit)) 70%)",
+                  color: "#fff",
+                  boxShadow: "0 12px 24px -12px hsl(var(--bleu-nuit) / 0.6)",
+                }}
               >
-                Un mot pour les mariés{" "}
-                <span className="text-muted-foreground">(optionnel)</span>
-              </Label>
-              <Textarea
-                id="message"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Vos vœux, un message..."
-                rows={3}
-                className="bg-background border-border resize-none text-base"
-              />
-            </div>
-
-            <Button
-              type="submit"
-              disabled={submitting}
-              className="w-full font-medium text-sm tracking-wide py-3 rounded-sm transition-all active:scale-[0.97]"
-              style={{ background: "hsl(var(--blue-navy))", color: "#fff" }}
-            >
-              {submitting ? "Envoi en cours..." : "Envoyer ma réponse"}
-            </Button>
-          </form>
-        )}
+                {submitting ? "Envoi en cours..." : "Envoyer ma réponse"}
+              </Button>
+            </form>
+          )}
+        </div>
       </SectionReveal>
     </section>
   );

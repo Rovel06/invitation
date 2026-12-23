@@ -1,19 +1,24 @@
 import { useCountdown } from "@/hooks/useCountdown";
 import SectionReveal from "./SectionReveal";
-import DecoDivider from "./DecoDivider";
 
 function Unit({ value, label }: { value: number; label: string }) {
   return (
-    <div className="flex min-w-0 flex-col items-center justify-center leading-none">
+    <div
+      className="flex min-w-0 flex-col items-center justify-center rounded-xl px-1 py-3 backdrop-blur-md"
+      style={{
+        background: "hsl(var(--bleu-brume) / 0.07)",
+        border: "1px solid hsl(var(--bleu-5) / 0.28)",
+      }}
+    >
       <span
-        className="font-['Cormorant_Garamond'] font-semibold text-[26px] leading-none tabular-nums"
-        style={{ color: "#fff" }}
+        className="font-display text-[1.9rem] font-medium leading-none tabular-nums lining-nums"
+        style={{ color: "hsl(var(--bleu-brume))" }}
       >
         {String(value).padStart(2, "0")}
       </span>
       <span
-        className="mt-0 text-[8px] tracking-[0.2em] uppercase font-medium"
-        style={{ color: "#fff" }}
+        className="mt-1.5 text-[0.55rem] font-semibold uppercase tracking-[0.12em] min-[360px]:tracking-[0.22em]"
+        style={{ color: "hsl(var(--bleu-5))" }}
       >
         {label}
       </span>
@@ -26,54 +31,26 @@ export default function Countdown() {
   const isOver = days === 0 && hours === 0 && minutes === 0 && seconds === 0;
 
   return (
-    <section
-      className="px-4 pb-4 pt-4 relative"
-      style={{ background: "transparent" }}
-    >
-      <SectionReveal className="mx-auto max-w-sm text-center">
-        <h2
-          className="font-['Cormorant_Garamond'] text-xl font-semibold leading-none"
-          style={{ color: "#fff" }}
-        >
-          Plus que...
-        </h2>
+    <SectionReveal className="mx-auto w-full text-center" delay="460ms">
+      <h2
+        className="font-display text-lg italic leading-none"
+        style={{ color: "hsl(var(--bleu-ciel) / 0.85)" }}
+      >
+        Plus que...
+      </h2>
 
-        <div className="mt-2 mb-3 flex items-center justify-center gap-3">
-          <div className="h-px w-10 bg-white/90" />
-          <div className="h-px w-10 bg-white/90" />
+      {isOver ? (
+        <p className="mt-4 font-display text-xl italic" style={{ color: "hsl(var(--bleu-brume))" }}>
+          Le grand jour est arrivé !
+        </p>
+      ) : (
+        <div className="mx-auto mt-4 grid max-w-[24rem] grid-cols-4 gap-2 sm:gap-3">
+          <Unit value={days} label="Jours" />
+          <Unit value={hours} label="Heures" />
+          <Unit value={minutes} label="Minutes" />
+          <Unit value={seconds} label="Secondes" />
         </div>
-
-        {isOver ? (
-          <p className="font-['Cormorant_Garamond'] text-lg italic text-white">
-            Le grand jour est arrivé !
-          </p>
-        ) : (
-          <div className="mt-3 flex items-start justify-center gap-2 leading-none">
-            <Unit value={days} label="Jours" />
-            <span
-              className="font-['Cormorant_Garamond'] text-2xl leading-none"
-              style={{ color: "#fff" }}
-            >
-              ·
-            </span>
-            <Unit value={hours} label="Heures" />
-            <span
-              className="font-['Cormorant_Garamond'] text-2xl leading-none"
-              style={{ color: "#fff" }}
-            >
-              ·
-            </span>
-            <Unit value={minutes} label="Minutes" />
-            <span
-              className="font-['Cormorant_Garamond'] text-2xl leading-none"
-              style={{ color: "#fff" }}
-            >
-              ·
-            </span>
-            <Unit value={seconds} label="Secondes" />
-          </div>
-        )}
-      </SectionReveal>
-    </section>
+      )}
+    </SectionReveal>
   );
 }

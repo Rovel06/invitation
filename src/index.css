@@ -1,65 +1,73 @@
 /* stylelint-disable */
-@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,600&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500;1,600&family=Manrope:wght@300;400;500;600;700&display=swap");
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Nunito — friendly sans for body */
-@font-face {
-  font-family: "Nunito";
-  src: url("https://resource-static.bj.bcebos.com/fonts-skill/Nunito-VariableFont_wght.ttf")
-    format("truetype");
-  font-weight: 100 900;
-  font-display: swap;
-}
-
 @layer base {
   :root {
-    /* Wedding palette — 5-tone blue from reference image:
-       #1A3A8F deep navy | #4A7EC7 cobalt | #6BAED6 sky | #9ECAE1 pale | #D0E9F7 ice */
-    --radius: 0.25rem;
+    /* Palette de référence des mariés : 5 bleus, du plus profond au plus clair.
+       Seuls ces 5 bleus, le blanc et des éclaircissements du bleu 5 sont utilisés.
+       Lisibilité : texte courant en bleu 1 ou bleu 2 sur fond clair, en blanc ou
+       bleu 5 sur fond bleu 1. Les bleus 3 et 4 servent aux dégradés et aux filets. */
+    --radius: 0.75rem;
 
-    --background: 207 73% 96%; /* #D0E9F7 ice blue — page base */
-    --foreground: 224 68% 32%; /* #1A3A8F deep navy — body text */
-    --card: 207 60% 98%; /* near-white ice for card surfaces */
-    --card-foreground: 224 68% 32%;
-    --popover: 207 60% 98%;
-    --popover-foreground: 224 68% 32%;
-    --primary: 224 68% 32%; /* #1A3A8F deep navy — primary CTA */
+    --bleu-1: 217 93% 34%; /* #0644A7 bleu roi - titres, fonds sombres (8,8:1 sur blanc) */
+    --bleu-2: 205 67% 42%; /* #2375B1 bleu acier - textes secondaires, accents (4,9:1) */
+    --bleu-3: 202 56% 52%; /* #4197CA bleu moyen - dégradés, icônes, filets */
+    --bleu-4: 203 62% 63%; /* #64AEDB bleu clair - dégradés, bordures de champs */
+    --bleu-5: 203 68% 78%; /* #A0CFED bleu pâle - accents sur fond bleu 1 (5,3:1) */
+
+    /* Bleu nuit : fonds sombres (réponse, citation, pied de page) et boutons.
+       L'accueil garde son bleu nuit d'origine (#0F1A33), défini dans HeroSection. */
+    --bleu-nuit: 225 52% 25%; /* #18264E */
+
+    /* Éclaircissements du bleu 5 (même teinte) */
+    --bleu-ciel: 203 68% 94%; /* surfaces teintées */
+    --bleu-brume: 203 68% 98%; /* fond de page */
+    --filet: 203 68% 88%; /* bordures et séparateurs */
+
+    --background: var(--bleu-brume);
+    --foreground: var(--bleu-1);
+    --card: 0 0% 100%;
+    --card-foreground: var(--bleu-1);
+    --popover: 0 0% 100%;
+    --popover-foreground: var(--bleu-1);
+    --primary: var(--bleu-1);
     --primary-foreground: 0 0% 100%;
-    --secondary: 211 53% 54%; /* #4A7EC7 cobalt — secondary actions */
+    --secondary: var(--bleu-2);
     --secondary-foreground: 0 0% 100%;
-    --muted: 205 52% 83%; /* #9ECAE1 pale blue — muted surfaces */
-    --muted-foreground: 220 40% 38%;
-    --accent: 207 53% 63%; /* #6BAED6 sky blue — accent / dividers */
-    --accent-foreground: 224 68% 18%;
-    --destructive: 0 80% 50%;
+    --muted: var(--bleu-ciel);
+    --muted-foreground: var(--bleu-2);
+    --accent: var(--bleu-2);
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 70% 45%;
     --destructive-foreground: 0 0% 100%;
-    --border: 205 52% 83%; /* #9ECAE1 pale blue border */
-    --input: 205 52% 83%;
-    --ring: 211 53% 54%;
+    --border: var(--filet);
+    --input: var(--bleu-4);
+    --ring: var(--bleu-2);
 
-    --chart-1: 224 68% 32%;
-    --chart-2: 211 53% 54%;
-    --chart-3: 207 53% 63%;
-    --chart-4: 205 52% 75%;
-    --chart-5: 207 73% 90%;
+    --chart-1: var(--bleu-1);
+    --chart-2: var(--bleu-2);
+    --chart-3: var(--bleu-3);
+    --chart-4: var(--bleu-4);
+    --chart-5: var(--bleu-5);
 
-    --sidebar-background: 207 73% 96%;
-    --sidebar-foreground: 224 68% 32%;
-    --sidebar-primary: 224 68% 32%;
+    --sidebar-background: var(--bleu-brume);
+    --sidebar-foreground: var(--bleu-1);
+    --sidebar-primary: var(--bleu-1);
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 205 52% 83%;
-    --sidebar-accent-foreground: 224 68% 32%;
-    --sidebar-border: 205 52% 83%;
-    --sidebar-ring: 211 53% 54%;
+    --sidebar-accent: var(--bleu-ciel);
+    --sidebar-accent-foreground: var(--bleu-1);
+    --sidebar-border: var(--filet);
+    --sidebar-ring: var(--bleu-2);
 
-    /* Named wedding palette steps */
-    --blue-navy: 224 68% 32%; /* #1A3A8F */
-    --blue-cobalt: 211 53% 54%; /* #4A7EC7 */
-    --blue-sky: 207 53% 63%; /* #6BAED6 */
-    --blue-pale: 205 52% 83%; /* #9ECAE1 */
-    --blue-ice: 207 73% 96%; /* #D0E9F7 */
+    /* Anciens noms conservés pour compatibilité */
+    --blue-navy: var(--bleu-1);
+    --blue-cobalt: var(--bleu-2);
+    --blue-sky: var(--bleu-3);
+    --blue-pale: var(--bleu-5);
+    --blue-ice: var(--bleu-ciel);
   }
 
   .dark {
@@ -75,28 +83,13 @@
     --secondary-foreground: 0 0% 100%;
     --muted: 224 40% 20%;
     --muted-foreground: 207 40% 65%;
-    --accent: 207 53% 55%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 203 68% 78%;
+    --accent-foreground: 224 68% 10%;
     --destructive: 0 62% 38%;
     --destructive-foreground: 0 0% 100%;
     --border: 224 40% 24%;
     --input: 224 40% 24%;
     --ring: 211 60% 62%;
-
-    --chart-1: 211 60% 62%;
-    --chart-2: 207 53% 55%;
-    --chart-3: 205 52% 70%;
-    --chart-4: 207 73% 80%;
-    --chart-5: 224 68% 45%;
-
-    --sidebar-background: 224 50% 12%;
-    --sidebar-foreground: 207 73% 92%;
-    --sidebar-primary: 211 60% 62%;
-    --sidebar-primary-foreground: 224 68% 10%;
-    --sidebar-accent: 224 40% 20%;
-    --sidebar-accent-foreground: 207 73% 92%;
-    --sidebar-border: 224 40% 24%;
-    --sidebar-ring: 211 60% 62%;
   }
 }
 
@@ -104,14 +97,20 @@
   * {
     @apply border-border;
     scrollbar-width: thin;
-    scrollbar-color: hsl(var(--border)) transparent;
+    scrollbar-color: hsl(var(--filet)) transparent;
+  }
+
+  html {
+    scroll-behavior: smooth;
   }
 
   body {
     @apply bg-background text-foreground;
-    font-family: "Nunito", system-ui, sans-serif;
+    font-family: "Manrope", system-ui, sans-serif;
     font-size: 16px;
     line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    background: hsl(var(--filet));
   }
 
   h1,
@@ -119,98 +118,346 @@
   h3,
   h4 {
     font-family: "Cormorant Garamond", Georgia, serif;
-    line-height: 1.25;
+    line-height: 1.15;
+    font-variant-numeric: lining-nums;
   }
 }
 
-/* Art Deco double-line blue divider */
-.deco-divider {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: hsl(var(--accent));
-}
-.deco-divider::before,
-.deco-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  box-shadow: 0 2px 0 hsl(var(--accent));
-  background: hsl(var(--accent));
+@layer components {
+  .font-display {
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-variant-numeric: lining-nums;
+  }
+
+  /* Petit surtitre en capitales espacées */
+  .eyebrow {
+    font-family: "Manrope", system-ui, sans-serif;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+  }
+
+  /* Filet bleu avec losange central */
+  .blue-rule {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: hsl(var(--bleu-2));
+  }
+  .blue-rule::before,
+  .blue-rule::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, currentColor 60%, currentColor);
+    opacity: 0.55;
+  }
+  .blue-rule::after {
+    background: linear-gradient(270deg, transparent, currentColor 60%, currentColor);
+  }
+
+  /* Carte « papier » haut de gamme */
+  .paper-card {
+    position: relative;
+    background: hsl(0 0% 100%);
+    border: 1px solid hsl(var(--filet));
+    border-radius: 1.25rem;
+    box-shadow:
+      0 1px 0 hsl(0 0% 100%) inset,
+      0 18px 40px -24px hsl(var(--bleu-1) / 0.28),
+      0 2px 6px -2px hsl(var(--bleu-1) / 0.06);
+  }
+
+  /* Cadre en arche (tendance 2027) */
+  .arch-frame {
+    border: 1px solid hsl(var(--bleu-5) / 0.55);
+    border-radius: 999px 999px 1.5rem 1.5rem;
+  }
+  .arch-frame-inner {
+    border: 1px solid hsl(var(--bleu-5) / 0.22);
+    border-radius: 999px 999px 1.1rem 1.1rem;
+  }
+
+  /* Monogramme dans un cercle */
+  .monogram {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-style: italic;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+
+  /* Pastille de choix (radio stylé) */
+  .choice-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    border: 1px solid hsl(var(--input));
+    border-radius: 0.75rem;
+    background: hsl(0 0% 100%);
+    padding: 0.7rem 0.85rem;
+    font-size: 0.85rem;
+    color: hsl(var(--bleu-1));
+    cursor: pointer;
+    transition:
+      border-color 0.2s,
+      background-color 0.2s,
+      box-shadow 0.2s;
+  }
+  .choice-chip:hover {
+    border-color: hsl(var(--bleu-2) / 0.6);
+  }
+  .choice-chip .dot {
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 999px;
+    border: 1.5px solid hsl(var(--input));
+    transition: all 0.2s;
+  }
+  input:checked + .choice-chip {
+    border-color: hsl(var(--bleu-1));
+    background: hsl(var(--bleu-ciel));
+    box-shadow: 0 0 0 1px hsl(var(--bleu-1)) inset;
+  }
+  input:checked + .choice-chip .dot {
+    border-color: hsl(var(--bleu-1));
+    background: radial-gradient(circle, hsl(var(--bleu-1)) 0 38%, transparent 42%);
+  }
+  input:focus-visible + .choice-chip {
+    outline: 2px solid hsl(var(--bleu-2));
+    outline-offset: 2px;
+  }
+
+  /* Champs de formulaire */
+  .field {
+    display: flex;
+    width: 100%;
+    height: 2.9rem;
+    border-radius: 0.75rem;
+    border: 1px solid hsl(var(--input));
+    background: hsl(0 0% 100%);
+    padding: 0 0.95rem;
+    font-size: 1rem;
+    color: hsl(var(--bleu-1));
+    transition:
+      border-color 0.2s,
+      box-shadow 0.2s;
+  }
+  .field::placeholder {
+    color: hsl(var(--bleu-2) / 0.55);
+  }
+  .field:focus {
+    outline: none;
+    border-color: hsl(var(--bleu-2));
+    box-shadow: 0 0 0 3px hsl(var(--bleu-2) / 0.15);
+  }
+  textarea.field {
+    height: auto;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+  }
+  select.field {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%230644A7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.95rem center;
+    padding-right: 2.5rem;
+  }
+
+  .field-label {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: hsl(var(--bleu-1));
+    margin-bottom: 0.4rem;
+  }
 }
 
-/* Botanical corner motif — blue ink */
-.botanical-corner {
-  pointer-events: none;
-  position: absolute;
-  width: 64px;
-  height: 64px;
-  opacity: 0.22;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M4 60 Q4 4 60 4' stroke='%234A7EC7' stroke-width='1.5' fill='none'/%3E%3Cpath d='M4 60 Q20 40 35 20 Q28 30 18 42' stroke='%234A7EC7' stroke-width='1' fill='none'/%3E%3Cellipse cx='20' cy='38' rx='8' ry='5' transform='rotate(-30 20 38)' stroke='%234A7EC7' stroke-width='0.8' fill='none'/%3E%3Cellipse cx='36' cy='22' rx='7' ry='4' transform='rotate(-50 36 22)' stroke='%234A7EC7' stroke-width='0.8' fill='none'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-size: contain;
-}
-.botanical-corner.tl {
-  top: 0;
-  left: 0;
-}
-.botanical-corner.tr {
-  top: 0;
-  right: 0;
-  transform: scaleX(-1);
-}
-.botanical-corner.bl {
-  bottom: 0;
-  left: 0;
-  transform: scaleY(-1);
-}
-.botanical-corner.br {
-  bottom: 0;
-  right: 0;
-  transform: scale(-1);
-}
-
+/* Image florale détourée (fond transparent) */
 .fleurs-haut-gauche {
   position: absolute;
   top: 0;
   left: 0;
-  width: 145px;
-  z-index: 2;
+  width: 150px;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .fleurs-bas-droite {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 130px;
-  z-index: 2;
+  width: 170px;
+  z-index: 1;
+  pointer-events: none;
 }
 
-/* Section fade-in on scroll */
+@media (min-width: 640px) {
+  .fleurs-haut-gauche {
+    width: 230px;
+  }
+  .fleurs-bas-droite {
+    width: 260px;
+  }
+}
+@media (min-width: 1024px) {
+  .fleurs-haut-gauche {
+    width: 300px;
+  }
+  .fleurs-bas-droite {
+    width: 340px;
+  }
+}
+
+/* Grain papier très léger */
+.paper-grain {
+  position: relative;
+}
+.paper-grain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Texte nacré (dégradé de bleus clairs) */
+.shine-text {
+  background: linear-gradient(
+    100deg,
+    hsl(var(--bleu-5)) 0%,
+    hsl(var(--bleu-4)) 40%,
+    hsl(0 0% 100%) 58%,
+    hsl(var(--bleu-5)) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Apparition au défilement */
 .section-reveal {
   opacity: 0;
-  transform: translateY(24px);
+  transform: translateY(20px);
   transition:
-    opacity 0.5s ease-out,
-    transform 0.5s ease-out;
+    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .section-reveal.visible {
   opacity: 1;
   transform: translateY(0);
 }
 
-/* Paper grain texture overlay */
-.paper-grain::before {
-  content: "";
+/* Pétales qui tombent doucement */
+.petal-rain .petal {
   position: absolute;
-  inset: 0;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
-  pointer-events: none;
-  z-index: 0;
+  top: -8%;
+  display: block;
+  animation-name: petal-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes petal-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(var(--drift), 25vh, 0) rotate(90deg);
+  }
+  50% {
+    transform: translate3d(0, 55vh, 0) rotate(180deg);
+  }
+  75% {
+    transform: translate3d(calc(var(--drift) * -0.6), 85vh, 0) rotate(270deg);
+  }
+  100% {
+    transform: translate3d(0, 115vh, 0) rotate(360deg);
+  }
 }
 
-/* Blue glow on headings */
-.gold-glow {
-  text-shadow: 0 0 24px hsla(211, 53%, 54%, 0.25);
+/* Battement léger d'un cœur */
+.heart-beat {
+  animation: heart-beat 2.8s ease-in-out infinite;
+  transform-origin: center;
+}
+@keyframes heart-beat {
+  0%,
+  60%,
+  100% {
+    transform: scale(1);
+  }
+  70% {
+    transform: scale(1.18);
+  }
+  80% {
+    transform: scale(1);
+  }
+  88% {
+    transform: scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .petal-rain {
+    display: none;
+  }
+  .heart-beat {
+    animation: none;
+  }
+  .section-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* Impression : un billet propre, sans éléments interactifs */
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 0;
+  }
+  html,
+  body {
+    background: hsl(var(--bleu-brume)) !important;
+  }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .section-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .no-print,
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+  .print-page {
+    break-after: page;
+    min-height: 100vh !important;
+  }
+  .avoid-break {
+    break-inside: avoid;
+  }
+  .shine-text {
+    background: none;
+    color: hsl(var(--bleu-5));
+  }
+  .invitation-shell {
+    max-width: none !important;
+    box-shadow: none !important;
+  }
 }
