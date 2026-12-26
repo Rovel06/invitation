@@ -4,14 +4,19 @@
 //   { token: "<ticket_token>" }  -> appelé par le site juste après un RSVP
 //   { id: "<rsvp id>" }          -> renvoi depuis l'administration (JWT admin requis)
 //
-// Secrets à définir (supabase secrets set ...) :
-//   RESEND_API_KEY  clé de l'API Resend (https://resend.com)
-//   MAIL_FROM       expéditeur vérifié, ex. "Ariane Dora & Ghislain <mariage@votre-domaine.com>"
-//   SITE_URL        adresse publique du site, ex. "https://votre-site.com" (sans / final)
+// Secrets à définir (Edge Functions > Secrets) :
+//   SITE_URL            adresse publique du site, ex. "https://votre-site.vercel.app"
+//   Envoi par Gmail (prioritaire) :
+//     GMAIL_USER          adresse Gmail expéditrice
+//     GMAIL_APP_PASSWORD  mot de passe d'application Google (16 caractères)
+//     MAIL_FROM_NAME      nom affiché (facultatif, par défaut le nom des mariés)
+//   Ou envoi par Resend (nécessite un nom de domaine vérifié) :
+//     RESEND_API_KEY, MAIL_FROM
 // Fournis automatiquement par Supabase : SUPABASE_URL, SUPABASE_ANON_KEY,
 // SUPABASE_SERVICE_ROLE_KEY (jamais exposée au navigateur).
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import nodemailer from "npm:nodemailer@6.9.16";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -139,6 +144,10 @@ Deno.serve(async (req) => {
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const resendKey = Deno.env.get("RESEND_API_KEY");
   const from = Deno.env.get("MAIL_FROM");
+  const gmailUser = Deno.env.get("GMAIL_USER")?.trim();
+  // Google affiche le mot de passe d'application par blocs de 4 : les espaces sont retirés
+  const gmailPassword = Deno.env.get("GMAIL_APP_PASSWORD")?.replace(/\s+/g, "");
+  const fromName = Deno.env.get("MAIL_FROM_NAME")?.trim() || COUPLE;
   const siteUrl = (Deno.env.get("SITE_URL") ?? "").replace(/\/+$/, "");
   if (!url || !serviceKey || !anonKey) return json({ error: "Configuration Supabase manquante" }, 500);
 
@@ -209,23 +218,49 @@ Deno.serve(async (req) => {
     })
     .eq("id", row.id);
 
-  if (!resendKey || !from || !siteUrl) {
-    return fail("Service d'e-mail non configuré (RESEND_API_KEY, MAIL_FROM ou SITE_URL manquant)", 500);
+  const useGmail = Boolean(gmailUser && gmailPassword);
+  if (!siteUrl || (!useGmail && !(resendKey && from))) {
+    return fail(
+      "Service d'e-mail non configuré (SITE_URL, puis GMAIL_USER et GMAIL_APP_PASSWORD, ou RESEND_API_KEY et MAIL_FROM)",
+      500,
+    );
   }
 
   const mail = buildEmail(row, `${siteUrl}/billet/${row.ticket_token}`);
   try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [row.email], subject: mail.subject, html: mail.html, text: mail.text }),
-    });
-    if (!res.ok) {
-      const detail = await res.text();
-      return fail(`Envoi refusé (${res.status}) : ${detail}`);
+    if (useGmail) {
+      const transport = nodemailer.createTransport({
+        host: "smtp.gmail.com",
+        port: 465,
+        secure: true,
+        auth: { user: gmailUser, pass: gmailPassword },
+        connectionTimeout: 15000,
+        socketTimeout: 20000,
+      });
+      await transport.sendMail({
+        from: { name: fromName, address: gmailUser as string },
+        to: row.email,
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+      });
+    } else {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from, to: [row.email], subject: mail.subject, html: mail.html, text: mail.text }),
+      });
+      if (!res.ok) {
+        const detail = await res.text();
+        return fail(`Envoi refusé (${res.status}) : ${detail}`);
+      }
     }
   } catch (err) {
-    return fail(`Erreur réseau : ${err instanceof Error ? err.message : String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    if (/Invalid login|Username and Password not accepted|\b535\b/i.test(message)) {
+      return fail("Gmail a refusé la connexion : vérifiez GMAIL_USER et le mot de passe d'application");
+    }
+    return fail(`Erreur d'envoi : ${message}`);
   }
 
   await db

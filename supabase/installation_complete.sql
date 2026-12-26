@@ -1,5 +1,5 @@
 -- Installation complète sur un projet Supabase vide : migrations 00001 à 00006 réunies, dans l'ordre.
--- À exécuter une seule fois dans SQL Editor.
+-- À exécuter dans SQL Editor. Si une exécution échoue, corriger puis relancer le fichier entier.
 
 -- ===== 00001_create_rsvp_table.sql =====
 
@@ -7,7 +7,7 @@
 create extension if not exists "pgcrypto";
 
 -- RSVP responses table
-create table rsvp_responses (
+create table if not exists rsvp_responses (
   id uuid primary key default gen_random_uuid(),
   guest_name text not null,
   attending boolean not null,
@@ -20,11 +20,13 @@ create table rsvp_responses (
 alter table rsvp_responses enable row level security;
 
 -- Anon can insert (submit RSVP)
+drop policy if exists "anon_insert_rsvp" on rsvp_responses;
 create policy "anon_insert_rsvp" on rsvp_responses
   for insert to anon
   with check (true);
 
 -- Anon can select (view their own confirmation after submitting)
+drop policy if exists "anon_select_rsvp" on rsvp_responses;
 create policy "anon_select_rsvp" on rsvp_responses
   for select to anon
   using (true);
@@ -38,6 +40,7 @@ begin
 end;
 $$;
 
+drop trigger if exists rsvp_updated_at on rsvp_responses;
 create trigger rsvp_updated_at
   before update on rsvp_responses
   for each row execute function update_updated_at();
@@ -75,19 +78,23 @@ on conflict (id) do update
       file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
+drop policy if exists "media_public_read" on storage.objects;
 create policy "media_public_read" on storage.objects
   for select to public
   using (bucket_id = 'media');
 
+drop policy if exists "media_auth_insert" on storage.objects;
 create policy "media_auth_insert" on storage.objects
   for insert to authenticated
   with check (bucket_id = 'media');
 
+drop policy if exists "media_auth_update" on storage.objects;
 create policy "media_auth_update" on storage.objects
   for update to authenticated
   using (bucket_id = 'media')
   with check (bucket_id = 'media');
 
+drop policy if exists "media_auth_delete" on storage.objects;
 create policy "media_auth_delete" on storage.objects
   for delete to authenticated
   using (bucket_id = 'media');
