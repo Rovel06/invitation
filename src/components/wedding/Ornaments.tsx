@@ -1,7 +1,8 @@
 /**
  * Ornements romantiques du billet : roses, feuillages, alliances, cœurs, ruban,
- * arabesques et pétales. Dessinés en SVG, uniquement avec la palette de bleus
+ * arabesques et pétales. Dessinés en SVG avec la palette de bleus
  * (variables --bleu-1 à --bleu-5) et un effet argenté (blanc vers bleu pâle).
+ * Exceptions voulues : les alliances sont en or, les cœurs en rouge.
  *
  * tone="light" : pour un fond clair (traits bleus).
  * tone="dark"  : pour un fond sombre (traits argentés).
@@ -17,11 +18,30 @@ const stop = (offset: string, color: string, opacity = 1) => (
 );
 
 const BLANC = "hsl(0 0% 100%)";
-const B1 = "hsl(var(--bleu-1))";
 const B2 = "hsl(var(--bleu-2))";
 const B3 = "hsl(var(--bleu-3))";
 const B4 = "hsl(var(--bleu-4))";
 const B5 = "hsl(var(--bleu-5))";
+
+/** Or des alliances et rouge des cœurs, réutilisables ailleurs */
+export const OR = "#C9A13B";
+export const OR_FONCE = "#8C6A1C";
+export const ROUGE = "#D7263D";
+export const ROUGE_CLAIR = "#F4606F";
+export const ROUGE_FONCE = "#9E1028";
+
+/** Dégradé doré (reflets clairs et ombres chaudes) */
+function GoldGradient({ id, angle = 135 }: { id: string; angle?: number }) {
+  return (
+    <linearGradient id={id} gradientTransform={`rotate(${angle - 90} .5 .5)`}>
+      {stop("0%", "#FFF3C4")}
+      {stop("22%", "#E9C25A")}
+      {stop("48%", "#B8862A")}
+      {stop("70%", "#F6D77A")}
+      {stop("100%", "#9C7020")}
+    </linearGradient>
+  );
+}
 
 /** Dégradé argenté bleuté réutilisable */
 function SilverGradient({ id, angle = 135 }: { id: string; angle?: number }) {
@@ -54,7 +74,7 @@ export function Heart({
   style?: CSSProperties;
 }) {
   const id = useSvgId("heart");
-  const stroke = tone === "dark" ? B5 : B2;
+  const stroke = tone === "dark" ? "hsl(354 90% 82% / 0.8)" : ROUGE_FONCE;
   return (
     <svg
       width={size}
@@ -65,14 +85,10 @@ export function Heart({
       style={style}
     >
       <defs>
-        {tone === "dark" ? (
-          <SilverGradient id={id} />
-        ) : (
-          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-            {stop("0%", B4)}
-            {stop("100%", B1)}
-          </linearGradient>
-        )}
+        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+          {stop("0%", tone === "dark" ? "#FF8A96" : ROUGE_CLAIR)}
+          {stop("100%", tone === "dark" ? ROUGE : ROUGE_FONCE)}
+        </linearGradient>
       </defs>
       <path
         d="M12 21s-8.5-5.4-8.5-11.4C3.5 6.6 5.8 4.5 8.4 4.5c1.7 0 3 .9 3.6 2.2.6-1.3 1.9-2.2 3.6-2.2 2.6 0 4.9 2.1 4.9 5.1C20.5 15.6 12 21 12 21z"
@@ -315,7 +331,7 @@ export function WeddingRings({
   const metal2 = useSvgId("metal2");
   const gem = useSvgId("gem");
   const clip = useSvgId("clip");
-  const edge = tone === "dark" ? "hsl(var(--bleu-5) / 0.6)" : B2;
+  const edge = tone === "dark" ? "hsl(43 80% 75% / 0.55)" : OR_FONCE;
 
   return (
     <svg
@@ -327,8 +343,8 @@ export function WeddingRings({
       style={style}
     >
       <defs>
-        <SilverGradient id={metal} angle={120} />
-        <SilverGradient id={metal2} angle={60} />
+        <GoldGradient id={metal} angle={120} />
+        <GoldGradient id={metal2} angle={60} />
         <linearGradient id={gem} x1="0" y1="0" x2="1" y2="1">
           {stop("0%", BLANC)}
           {stop("45%", B5)}
@@ -373,7 +389,7 @@ export function WeddingRings({
           key={`${x}-${y}`}
           d="M0 -5L1 -1L5 0L1 1L0 5L-1 1L-5 0L-1 -1Z"
           transform={`translate(${x} ${y}) scale(${s})`}
-          style={{ fill: tone === "dark" ? BLANC : B3 }}
+          style={{ fill: tone === "dark" ? "#FFE9A8" : OR }}
         />
       ))}
     </svg>

@@ -1,0 +1,789 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Helmet } from "react-helmet-async";
+import { toast } from "sonner";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Download,
+  ExternalLink,
+  Loader2,
+  LogOut,
+  Mail,
+  Pencil,
+  RefreshCw,
+  Search,
+  Send,
+  Trash2,
+  UserCheck,
+  Users,
+  UserX,
+} from "lucide-react";
+import { supabase } from "@/db/supabase";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { WeddingRings } from "@/components/wedding/Ornaments";
+import { COUPLE, RELATIONSHIPS, STATUSES, THEME } from "@/components/wedding/eventData";
+import { deleteRsvp, isAdmin, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
+import type { EmailStatus, RsvpResponse } from "@/types/types";
+
+const B1 = "hsl(var(--bleu-1))";
+const B2 = "hsl(var(--bleu-2))";
+const NIGHT = "hsl(var(--bleu-nuit))";
+const NIGHT_BTN =
+  "inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50";
+const GHOST_BTN =
+  "inline-flex items-center justify-center gap-2 rounded-full border border-[hsl(var(--bleu-4))] bg-white px-4 py-2 text-sm font-semibold text-[hsl(var(--bleu-1))] transition hover:bg-[hsl(var(--bleu-ciel))] disabled:cursor-not-allowed disabled:opacity-50";
+
+const EMAIL_LABEL: Record<EmailStatus, string> = {
+  en_attente: "En attente",
+  envoi_en_cours: "Envoi en cours",
+  envoye: "Envoyé",
+  echec: "Échec",
+};
+
+const fmtDate = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+    : "-";
+
+function EmailBadge({ status }: { status: EmailStatus }) {
+  const style =
+    status === "envoye"
+      ? { background: "hsl(150 55% 92%)", color: "hsl(150 60% 24%)" }
+      : status === "echec"
+        ? { background: "hsl(0 80% 95%)", color: "hsl(0 65% 40%)" }
+        : { background: "hsl(var(--bleu-ciel))", color: B1 };
+  const Icon = status === "envoye" ? CheckCircle2 : status === "echec" ? AlertTriangle : Clock;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" style={style}>
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      {EMAIL_LABEL[status]}
+    </span>
+  );
+}
+
+function PresenceBadge({ attending }: { attending: boolean }) {
+  return (
+    <span
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold"
+      style={attending ? { background: NIGHT, color: "#fff" } : { background: "hsl(var(--bleu-ciel))", color: B1 }}
+    >
+      {attending ? "Présent" : "Absent"}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Connexion                                                           */
+/* ------------------------------------------------------------------ */
+
+function Login({ denied, onSignOut }: { denied: boolean; onSignOut: () => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (err) throw err;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(
+        /invalid login/i.test(msg)
+          ? "Email ou mot de passe incorrect."
+          : /not configured/i.test(msg)
+            ? "Supabase n'est pas configuré (fichier .env manquant)."
+            : msg,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4 py-10" style={{ background: NIGHT }}>
+      <div className="paper-card w-full max-w-sm p-7 sm:p-9">
+        <WeddingRings width={72} tone="light" className="mx-auto" />
+        <p className="eyebrow mt-4 text-center text-[0.6rem]" style={{ color: B2 }}>
+          {THEME}
+        </p>
+        <h1 className="mt-2 text-center font-display text-3xl italic" style={{ color: B1 }}>
+          Administration
+        </h1>
+        {denied ? (
+          <div className="mt-6 space-y-4 text-center">
+            <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+              Ce compte n'est pas autorisé à accéder à l'administration.
+            </p>
+            <button type="button" onClick={onSignOut} className={GHOST_BTN}>
+              <LogOut className="h-4 w-4" aria-hidden="true" /> Changer de compte
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="mt-6 space-y-4">
+            <div>
+              <label htmlFor="adm-email" className="field-label">
+                Email
+              </label>
+              <input
+                id="adm-email"
+                type="email"
+                autoComplete="username"
+                required
+                className="field"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="adm-password" className="field-label">
+                Mot de passe
+              </label>
+              <input
+                id="adm-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                className="field"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            {error && (
+              <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            <button type="submit" disabled={busy} className={`${NIGHT_BTN} h-11 w-full`} style={{ background: NIGHT }}>
+              {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              Se connecter
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Détail / modification                                               */
+/* ------------------------------------------------------------------ */
+
+function Detail({
+  row,
+  onClose,
+  onSaved,
+  onResend,
+  onDelete,
+  resending,
+}: {
+  row: RsvpResponse;
+  onClose: () => void;
+  onSaved: (r: RsvpResponse) => void;
+  onResend: (r: RsvpResponse) => void;
+  onDelete: (r: RsvpResponse) => void;
+  resending: boolean;
+}) {
+  const [form, setForm] = useState<RsvpPatch>({});
+  const [saving, setSaving] = useState(false);
+  const value = { ...row, ...form };
+  const dirty = Object.keys(form).length > 0;
+  const set = <K extends keyof RsvpPatch>(key: K, v: RsvpPatch[K]) => setForm((f) => ({ ...f, [key]: v }));
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const name = (value.guest_name ?? "").trim();
+    const email = (value.email ?? "").trim();
+    if (name.length < 2) return toast.error("Le nom est obligatoire.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast.error("Adresse e-mail invalide.");
+    if (value.guest_count < 1 || value.guest_count > 10) return toast.error("Nombre de participants : entre 1 et 10.");
+    setSaving(true);
+    try {
+      const saved = await updateRsvp(row.id, { ...form, guest_name: name, email });
+      toast.success("Inscription mise à jour.");
+      setForm({});
+      onSaved(saved);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de la mise à jour.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto bg-white">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl" style={{ color: B1 }}>
+            {row.status} {row.guest_name}
+          </DialogTitle>
+          <DialogDescription style={{ color: B2 }}>
+            Inscrit le {fmtDate(row.created_at)} · modifié le {fmtDate(row.updated_at)}
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Billet et e-mail */}
+        <div className="rounded-2xl p-4" style={{ background: "hsl(var(--bleu-brume))", border: "1px solid hsl(var(--filet))" }}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold" style={{ color: B1 }}>
+              Billet
+            </span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold" style={{ color: B1 }}>
+              {row.attending ? `Généré le ${fmtDate(row.ticket_generated_at)}` : "Sans billet (absent)"}
+            </span>
+            <span className="text-sm font-semibold" style={{ color: B1 }}>
+              · E-mail
+            </span>
+            <EmailBadge status={row.email_status} />
+          </div>
+          <p className="mt-2 text-xs" style={{ color: B1 }}>
+            {row.email_attempts} tentative{row.email_attempts > 1 ? "s" : ""}
+            {row.email_sent_at ? ` · dernier envoi réussi le ${fmtDate(row.email_sent_at)}` : ""}
+          </p>
+          {row.email_status === "echec" && row.email_error && (
+            <p role="alert" className="mt-2 break-words rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+              {row.email_error}
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => onResend(row)} disabled={resending || dirty} className={NIGHT_BTN} style={{ background: NIGHT }}>
+              {resending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+              {row.attending ? "Renvoyer le billet" : "Renvoyer l'e-mail"}
+            </button>
+            {row.attending && (
+              <a href={`/billet/${row.ticket_token}`} target="_blank" rel="noreferrer" className={GHOST_BTN}>
+                <ExternalLink className="h-4 w-4" aria-hidden="true" /> Voir le billet
+              </a>
+            )}
+          </div>
+          {dirty && (
+            <p className="mt-2 text-xs" style={{ color: B2 }}>
+              Enregistrez vos modifications avant de renvoyer le billet.
+            </p>
+          )}
+        </div>
+
+        <form onSubmit={save} noValidate className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="d-status" className="field-label">
+              Statut
+            </label>
+            <select id="d-status" className="field" value={value.status ?? ""} onChange={(e) => set("status", e.target.value)}>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="d-name" className="field-label">
+              Prénom et nom
+            </label>
+            <input id="d-name" className="field" value={value.guest_name} onChange={(e) => set("guest_name", e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="d-email" className="field-label">
+              Adresse e-mail (identifiant unique)
+            </label>
+            <input id="d-email" type="email" className="field" value={value.email ?? ""} onChange={(e) => set("email", e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="d-phone" className="field-label">
+              Téléphone
+            </label>
+            <input id="d-phone" className="field" value={value.phone_number ?? ""} onChange={(e) => set("phone_number", e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="d-attending" className="field-label">
+              Présence
+            </label>
+            <select
+              id="d-attending"
+              className="field"
+              value={value.attending ? "yes" : "no"}
+              onChange={(e) => set("attending", e.target.value === "yes")}
+            >
+              <option value="yes">Présent</option>
+              <option value="no">Absent</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="d-count" className="field-label">
+              Nombre de participants
+            </label>
+            <input
+              id="d-count"
+              type="number"
+              min={1}
+              max={10}
+              className="field"
+              value={value.guest_count}
+              onChange={(e) => set("guest_count", Number(e.target.value))}
+            />
+          </div>
+          <div>
+            <label htmlFor="d-relationship" className="field-label">
+              Relation avec le couple
+            </label>
+            <select id="d-relationship" className="field" value={value.relationship ?? ""} onChange={(e) => set("relationship", e.target.value)}>
+              {RELATIONSHIPS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="d-drink" className="field-label">
+              Boisson souhaitée
+            </label>
+            <input id="d-drink" className="field" value={value.drink_preference ?? ""} onChange={(e) => set("drink_preference", e.target.value)} />
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="d-message" className="field-label">
+              Message aux mariés
+            </label>
+            <textarea id="d-message" rows={3} className="field resize-none" value={value.message ?? ""} onChange={(e) => set("message", e.target.value || null)} />
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="d-notes" className="field-label">
+              Notes internes <span className="font-normal text-muted-foreground">(jamais visibles par l'invité)</span>
+            </label>
+            <textarea id="d-notes" rows={2} className="field resize-none" value={value.admin_notes ?? ""} onChange={(e) => set("admin_notes", e.target.value || null)} />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+            <button
+              type="button"
+              onClick={() => onDelete(row)}
+              className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" /> Supprimer l'inscription
+            </button>
+            <button type="submit" disabled={!dirty || saving} className={NIGHT_BTN} style={{ background: NIGHT }}>
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Pencil className="h-4 w-4" aria-hidden="true" />}
+              Enregistrer les modifications
+            </button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Tableau de bord                                                     */
+/* ------------------------------------------------------------------ */
+
+function Dashboard({ onSignOut }: { onSignOut: () => void }) {
+  const [rows, setRows] = useState<RsvpResponse[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [presence, setPresence] = useState<"all" | "yes" | "no">("all");
+  const [relation, setRelation] = useState("all");
+  const [mail, setMail] = useState<"all" | EmailStatus>("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<RsvpResponse | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [resendingId, setResendingId] = useState<string | null>(null);
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    setLoadError("");
+    try {
+      setRows(await listRsvps());
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Chargement impossible.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const stats = useMemo(() => {
+    const present = rows.filter((r) => r.attending);
+    return {
+      total: rows.length,
+      present: present.length,
+      absent: rows.length - present.length,
+      guests: present.reduce((sum, r) => sum + r.guest_count, 0),
+      sent: rows.filter((r) => r.email_status === "envoye").length,
+      failed: rows.filter((r) => r.email_status === "echec").length,
+      waiting: rows.filter((r) => r.email_status === "en_attente" || r.email_status === "envoi_en_cours").length,
+    };
+  }, [rows]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (q && !`${r.guest_name} ${r.email ?? ""} ${r.phone_number ?? ""}`.toLowerCase().includes(q)) return false;
+      if (presence !== "all" && r.attending !== (presence === "yes")) return false;
+      if (relation !== "all" && r.relationship !== relation) return false;
+      if (mail !== "all" && r.email_status !== mail) return false;
+      return true;
+    });
+  }, [rows, query, presence, relation, mail]);
+
+  const selected = rows.find((r) => r.id === selectedId) ?? null;
+
+  async function resend(row: RsvpResponse) {
+    setResendingId(row.id);
+    const res = await resendTicket(row.id);
+    setResendingId(null);
+    if (res.ok) toast.success(`E-mail envoyé à ${row.email}.`);
+    else toast.error(`Échec de l'envoi : ${res.error ?? "erreur inconnue"}`);
+    void load(true);
+  }
+
+  async function confirmDelete() {
+    if (!toDelete) return;
+    setDeleting(true);
+    try {
+      await deleteRsvp(toDelete.id);
+      setRows((list) => list.filter((r) => r.id !== toDelete.id));
+      toast.success(`Inscription de ${toDelete.guest_name} supprimée.`);
+      setSelectedId(null);
+      setToDelete(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Suppression impossible.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function exportCsv() {
+    const head = ["Statut", "Nom", "E-mail", "Téléphone", "Présence", "Participants", "Relation", "Boisson", "Message", "E-mail billet", "Inscrit le", "Modifié le"];
+    const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = filtered.map((r) =>
+      [r.status, r.guest_name, r.email, r.phone_number, r.attending ? "Présent" : "Absent", r.attending ? r.guest_count : 0, r.relationship, r.drink_preference, r.message, EMAIL_LABEL[r.email_status], fmtDate(r.created_at), fmtDate(r.updated_at)]
+        .map(cell)
+        .join(";"),
+    );
+    const blob = new Blob([`\uFEFF${head.map(cell).join(";")}\n${lines.join("\n")}`], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "rsvp-invites.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const cards = [
+    { label: "Réponses reçues", value: stats.total, icon: Mail },
+    { label: "Présents", value: stats.present, icon: UserCheck },
+    { label: "Absents", value: stats.absent, icon: UserX },
+    { label: "Participants attendus", value: stats.guests, icon: Users },
+    { label: "E-mails envoyés", value: stats.sent, icon: CheckCircle2 },
+    { label: "Envois en échec", value: stats.failed, icon: AlertTriangle, alert: stats.failed > 0 },
+    { label: "Envois en attente", value: stats.waiting, icon: Clock },
+  ];
+
+  return (
+    <div className="min-h-screen pb-16" style={{ background: "hsl(var(--bleu-brume))" }}>
+      <header className="px-4 py-5 sm:px-8" style={{ background: NIGHT }}>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <WeddingRings width={54} />
+            <div>
+              <p className="eyebrow text-[0.55rem]" style={{ color: "hsl(var(--bleu-5))" }}>
+                {THEME} · {COUPLE}
+              </p>
+              <h1 className="font-display text-2xl italic text-white">Gestion des RSVP</h1>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => load()} disabled={loading} className={GHOST_BTN}>
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" /> Actualiser
+            </button>
+            <button type="button" onClick={exportCsv} disabled={!filtered.length} className={GHOST_BTN}>
+              <Download className="h-4 w-4" aria-hidden="true" /> Export CSV
+            </button>
+            <button type="button" onClick={onSignOut} className={GHOST_BTN}>
+              <LogOut className="h-4 w-4" aria-hidden="true" /> Déconnexion
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 sm:px-8">
+        {/* Statistiques */}
+        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+          {cards.map(({ label, value, icon: Icon, alert }) => (
+            <li key={label} className="paper-card p-4">
+              <Icon className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" style={{ color: alert ? "hsl(0 65% 45%)" : B2 }} />
+              <p className="mt-2 font-display text-3xl leading-none" style={{ color: alert ? "hsl(0 65% 40%)" : B1 }}>
+                {value}
+              </p>
+              <p className="mt-1 text-xs" style={{ color: B1 }}>
+                {label}
+              </p>
+            </li>
+          ))}
+        </ul>
+
+        {/* Recherche et filtres */}
+        <div className="paper-card mt-5 grid gap-3 p-4 md:grid-cols-[1fr_auto_auto_auto]">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" aria-hidden="true" style={{ color: B2 }} />
+            <input
+              type="search"
+              aria-label="Rechercher un invité"
+              placeholder="Rechercher par nom, e-mail ou téléphone"
+              className="field pl-10"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <select aria-label="Filtrer par présence" className="field md:w-40" value={presence} onChange={(e) => setPresence(e.target.value as typeof presence)}>
+            <option value="all">Toutes présences</option>
+            <option value="yes">Présents</option>
+            <option value="no">Absents</option>
+          </select>
+          <select aria-label="Filtrer par relation" className="field md:w-52" value={relation} onChange={(e) => setRelation(e.target.value)}>
+            <option value="all">Toutes relations</option>
+            {RELATIONSHIPS.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Filtrer par statut d'e-mail" className="field md:w-44" value={mail} onChange={(e) => setMail(e.target.value as typeof mail)}>
+            <option value="all">Tous les e-mails</option>
+            <option value="envoye">Envoyés</option>
+            <option value="en_attente">En attente</option>
+            <option value="echec">En échec</option>
+          </select>
+        </div>
+
+        <p className="mt-4 text-sm" style={{ color: B1 }} aria-live="polite">
+          {filtered.length} inscription{filtered.length > 1 ? "s" : ""} affichée{filtered.length > 1 ? "s" : ""} sur {rows.length}
+        </p>
+
+        {loadError && (
+          <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+            Chargement impossible : {loadError}
+          </p>
+        )}
+
+        {loading ? (
+          <p className="mt-10 flex items-center justify-center gap-2 text-sm" style={{ color: B1 }}>
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Chargement des inscriptions…
+          </p>
+        ) : filtered.length === 0 ? (
+          <p className="paper-card mt-3 p-8 text-center text-sm" style={{ color: B1 }}>
+            {rows.length === 0 ? "Aucune inscription pour le moment." : "Aucune inscription ne correspond à ces critères."}
+          </p>
+        ) : (
+          <>
+            {/* Tableau (tablette et ordinateur) */}
+            <div className="paper-card mt-3 hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-sm" style={{ color: B1 }}>
+                <thead>
+                  <tr className="text-xs uppercase tracking-wider" style={{ color: B2, background: "hsl(var(--bleu-ciel) / 0.6)" }}>
+                    <th className="px-4 py-3 font-semibold">Invité</th>
+                    <th className="px-4 py-3 font-semibold">Téléphone</th>
+                    <th className="px-4 py-3 font-semibold">Présence</th>
+                    <th className="px-4 py-3 text-center font-semibold">Pers.</th>
+                    <th className="px-4 py-3 font-semibold">Relation</th>
+                    <th className="px-4 py-3 font-semibold">E-mail billet</th>
+                    <th className="px-4 py-3 font-semibold">Inscrit le</th>
+                    <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((r) => (
+                    <tr key={r.id} className="border-t" style={{ borderColor: "hsl(var(--filet))" }}>
+                      <td className="max-w-[16rem] px-4 py-3">
+                        <button type="button" onClick={() => setSelectedId(r.id)} className="block max-w-full truncate text-left font-semibold underline-offset-4 hover:underline">
+                          {r.status} {r.guest_name}
+                        </button>
+                        <span className="block truncate text-xs" style={{ color: B2 }}>
+                          {r.email ?? "-"}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">{r.phone_number ?? "-"}</td>
+                      <td className="px-4 py-3">
+                        <PresenceBadge attending={r.attending} />
+                      </td>
+                      <td className="px-4 py-3 text-center">{r.attending ? r.guest_count : "-"}</td>
+                      <td className="px-4 py-3">{r.relationship ?? "-"}</td>
+                      <td className="px-4 py-3">
+                        <EmailBadge status={r.email_status} />
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-xs">{fmtDate(r.created_at)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <button type="button" onClick={() => setSelectedId(r.id)} aria-label={`Voir ou modifier ${r.guest_name}`} title="Voir / modifier" className="rounded-full p-2 transition hover:bg-[hsl(var(--bleu-ciel))]">
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button type="button" onClick={() => resend(r)} disabled={resendingId === r.id} aria-label={`Renvoyer le billet à ${r.guest_name}`} title="Renvoyer le billet" className="rounded-full p-2 transition hover:bg-[hsl(var(--bleu-ciel))] disabled:opacity-50">
+                            {resendingId === r.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+                          </button>
+                          <button type="button" onClick={() => setToDelete(r)} aria-label={`Supprimer ${r.guest_name}`} title="Supprimer" className="rounded-full p-2 text-red-700 transition hover:bg-red-50">
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Cartes (mobile) */}
+            <ul className="mt-3 space-y-3 md:hidden">
+              {filtered.map((r) => (
+                <li key={r.id} className="paper-card p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold" style={{ color: B1 }}>
+                        {r.status} {r.guest_name}
+                      </p>
+                      <p className="truncate text-xs" style={{ color: B2 }}>
+                        {r.email ?? "-"}
+                      </p>
+                      <p className="text-xs" style={{ color: B1 }}>
+                        {r.phone_number ?? "-"}
+                      </p>
+                    </div>
+                    <PresenceBadge attending={r.attending} />
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" style={{ color: B1 }}>
+                    {r.attending && (
+                      <span className="rounded-full px-2.5 py-1 font-semibold" style={{ background: "hsl(var(--bleu-ciel))" }}>
+                        {r.guest_count} pers.
+                      </span>
+                    )}
+                    <EmailBadge status={r.email_status} />
+                    <span>{fmtDate(r.created_at)}</span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setSelectedId(r.id)} className={GHOST_BTN}>
+                      <Pencil className="h-4 w-4" aria-hidden="true" /> Détails
+                    </button>
+                    <button type="button" onClick={() => resend(r)} disabled={resendingId === r.id} className={GHOST_BTN}>
+                      {resendingId === r.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+                      Renvoyer
+                    </button>
+                    <button type="button" onClick={() => setToDelete(r)} aria-label={`Supprimer ${r.guest_name}`} className="inline-flex items-center rounded-full p-2 text-red-700 hover:bg-red-50">
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </main>
+
+      {selected && (
+        <Detail
+          key={selected.id}
+          row={selected}
+          onClose={() => setSelectedId(null)}
+          onSaved={(saved) => setRows((list) => list.map((r) => (r.id === saved.id ? saved : r)))}
+          onResend={resend}
+          onDelete={setToDelete}
+          resending={resendingId === selected.id}
+        />
+      )}
+
+      <AlertDialog open={toDelete !== null} onOpenChange={(open) => !open && setToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Supprimer cette inscription ?</AlertDialogTitle>
+            <AlertDialogDescription>
+              L'inscription de <strong>{toDelete?.guest_name}</strong> ({toDelete?.email}) sera définitivement supprimée, et son
+              billet ne sera plus valable. Cette action est irréversible.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDelete();
+              }}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
+              {deleting ? "Suppression..." : "Supprimer définitivement"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page : contrôle d'accès                                             */
+/* ------------------------------------------------------------------ */
+
+type Access = "checking" | "anonymous" | "denied" | "admin";
+
+export default function AdminPage() {
+  const [access, setAccess] = useState<Access>("checking");
+
+  useEffect(() => {
+    let alive = true;
+    const evaluate = async (hasSession: boolean) => {
+      if (!hasSession) return alive && setAccess("anonymous");
+      const ok = await isAdmin().catch(() => false);
+      if (alive) setAccess(ok ? "admin" : "denied");
+    };
+    supabase.auth
+      .getSession()
+      .then(({ data }: { data: { session: unknown } }) => evaluate(Boolean(data.session)))
+      .catch(() => alive && setAccess("anonymous"));
+    const { data: sub } = supabase.auth.onAuthStateChange((_event: string, session: unknown) => {
+      // différé : pas d'appel Supabase dans le rappel d'authentification lui-même
+      setTimeout(() => void evaluate(Boolean(session)), 0);
+    });
+    return () => {
+      alive = false;
+      sub?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  const signOut = async () => {
+    await supabase.auth.signOut().catch(() => undefined);
+    setAccess("anonymous");
+  };
+
+  return (
+    <>
+      <Helmet>
+        <title>Administration RSVP - {COUPLE}</title>
+        <meta name="robots" content="noindex, nofollow" />
+      </Helmet>
+      {access === "checking" ? (
+        <div className="flex min-h-screen items-center justify-center" style={{ background: NIGHT }}>
+          <Loader2 className="h-6 w-6 animate-spin text-white" aria-label="Vérification de l'accès" />
+        </div>
+      ) : access === "admin" ? (
+        <Dashboard onSignOut={signOut} />
+      ) : (
+        <Login denied={access === "denied"} onSignOut={signOut} />
+      )}
+    </>
+  );
+}

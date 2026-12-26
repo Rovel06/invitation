@@ -1,11 +1,23 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { submitRsvp } from "@/services/api";
+import { requestTicketEmail, submitRsvp } from "@/services/api";
+import type { RsvpFormData } from "@/types/types";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { MAX_GUESTS } from "./eventData";
 import SectionReveal from "./SectionReveal";
 import RsvpVideoLayer from "./RsvpVideoLayer";
-import { FloralSprig, PetalRain, WeddingRings } from "./Ornaments";
-import { Heart, X, CheckCircle2 } from "lucide-react";
+import { FloralSprig, PetalRain, ROUGE, WeddingRings } from "./Ornaments";
+import { Heart, X, CheckCircle2, Ticket } from "lucide-react";
 
 type Attending = "yes" | "no" | null;
 
@@ -29,6 +41,41 @@ export default function RsvpSection() {
   const [drinkError, setDrinkError] = useState("");
   const [relationshipError, setRelationshipError] = useState("");
   const [attendingError, setAttendingError] = useState("");
+  const [guestCount, setGuestCount] = useState(1);
+  /** Réponse en attente quand l'adresse e-mail est déjà inscrite */
+  const [pending, setPending] = useState<RsvpFormData | null>(null);
+  const [ticketToken, setTicketToken] = useState("");
+  const [sentTo, setSentTo] = useState("");
+
+  async function save(payload: RsvpFormData, update: boolean) {
+    setSubmitting(true);
+    const result = await submitRsvp(payload, update);
+    setSubmitting(false);
+
+    if (result.result === "exists") {
+      setPending(payload);
+      return;
+    }
+    setPending(null);
+    if (result.result === "error") {
+      toast.error("Une erreur est survenue. Veuillez réessayer.");
+      return;
+    }
+
+    setTicketToken(result.token);
+    setSentTo(payload.email.toLowerCase());
+    setSubmitted(true);
+    toast.success(
+      result.result === "updated"
+        ? "Votre réponse a bien été mise à jour."
+        : payload.attending
+          ? "Merci ! Nous avons hâte de vous voir !"
+          : "Merci pour votre réponse. Vous serez présent dans nos pensées.",
+    );
+    // Envoi du billet par e-mail : en cas d'échec, il est tracé côté serveur
+    // et peut être renvoyé depuis l'administration.
+    void requestTicketEmail(result.token);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -98,29 +145,20 @@ export default function RsvpSection() {
     }
     if (!valid) return;
 
-    setSubmitting(true);
-    const result = await submitRsvp({
-      status: status.trim(),
-      guest_name: name.trim(),
-      email: trimmedEmail,
-      phone_number: trimmedPhone,
-      drink_preference: effectiveDrink,
-      relationship: relationship.trim(),
-      attending: attending === "yes",
-      message: message.trim() || undefined,
-    });
-    setSubmitting(false);
-
-    if (result.success) {
-      setSubmitted(true);
-      toast.success(
-        attending === "yes"
-          ? "Merci ! Nous avons hâte de vous voir !"
-          : "Merci pour votre réponse. Vous serez présent dans nos pensées.",
-      );
-    } else {
-      toast.error("Une erreur est survenue. Veuillez réessayer.");
-    }
+    await save(
+      {
+        status: status.trim(),
+        guest_name: name.trim(),
+        email: trimmedEmail,
+        phone_number: trimmedPhone,
+        drink_preference: effectiveDrink,
+        relationship: relationship.trim(),
+        attending: attending === "yes",
+        guest_count: attending === "yes" ? guestCount : 1,
+        message: message.trim() || undefined,
+      },
+      false,
+    );
   }
 
   const relationships = [
@@ -198,6 +236,27 @@ export default function RsvpSection() {
                   ? "Avec joie, à très bientôt !"
                   : "Merci pour votre réponse."}
               </p>
+              <p className="max-w-sm text-sm leading-relaxed" style={{ color: "hsl(var(--bleu-1))" }}>
+                {attending === "yes"
+                  ? "Votre réponse est enregistrée. Votre billet d'invitation vous est envoyé par e-mail à "
+                  : "Votre réponse est enregistrée. Un e-mail de confirmation vous est envoyé à "}
+                <strong className="break-all font-semibold">{sentTo}</strong>.
+              </p>
+              {attending === "yes" && ticketToken && (
+                <a
+                  href={`/billet/${ticketToken}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-white transition hover:brightness-110"
+                  style={{
+                    background: "linear-gradient(135deg, hsl(224 55% 30%), hsl(var(--bleu-nuit)) 70%)",
+                    boxShadow: "0 12px 24px -12px hsl(var(--bleu-nuit) / 0.6)",
+                  }}
+                >
+                  <Ticket className="h-4 w-4" aria-hidden="true" />
+                  Voir mon billet
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -212,6 +271,8 @@ export default function RsvpSection() {
                   setRelationship("");
                   setAttending(null);
                   setMessage("");
+                  setGuestCount(1);
+                  setTicketToken("");
                 }}
                 className="text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
               >
@@ -231,6 +292,8 @@ export default function RsvpSection() {
                     onChange={(e) => {
                       setStatus(e.target.value);
                       setStatusError("");
+                      // un couple vient à deux par défaut
+                      setGuestCount(e.target.value === "M. & Mme" ? 2 : 1);
                     }}
                     className="field"
                   >
@@ -427,7 +490,7 @@ export default function RsvpSection() {
                           }
                     }
                   >
-                    <Heart className="h-4 w-4" strokeWidth={1.6} />
+                    <Heart className="h-4 w-4" strokeWidth={1.6} fill={ROUGE} stroke={ROUGE} aria-hidden="true" />
                     Avec plaisir
                   </button>
                   <button
@@ -458,6 +521,27 @@ export default function RsvpSection() {
                 </div>
                 {errorText(attendingError)}
               </fieldset>
+
+              {attending === "yes" && (
+                <div>
+                  <label htmlFor="guest_count" className="field-label">
+                    Nombre de personnes{" "}
+                    <span className="font-normal text-muted-foreground">(vous compris)</span>
+                  </label>
+                  <select
+                    id="guest_count"
+                    value={guestCount}
+                    onChange={(e) => setGuestCount(Number(e.target.value))}
+                    className="field"
+                  >
+                    {Array.from({ length: MAX_GUESTS }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>
+                        {n} {n > 1 ? "personnes" : "personne"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label htmlFor="message" className="field-label">
@@ -490,6 +574,34 @@ export default function RsvpSection() {
           )}
         </div>
       </SectionReveal>
+
+      <AlertDialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display text-2xl" style={{ color: "hsl(var(--bleu-1))" }}>
+              Une réponse existe déjà
+            </AlertDialogTitle>
+            <AlertDialogDescription style={{ color: "hsl(var(--bleu-1))" }}>
+              Une réponse est déjà enregistrée avec l'adresse{" "}
+              <strong className="break-all">{pending?.email}</strong>. Souhaitez-vous la remplacer par
+              celle-ci ? Un nouveau billet vous sera envoyé.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={submitting}>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={submitting}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pending) void save(pending, true);
+              }}
+              style={{ background: "hsl(var(--bleu-nuit))", color: "#fff" }}
+            >
+              {submitting ? "Mise à jour..." : "Mettre à jour ma réponse"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

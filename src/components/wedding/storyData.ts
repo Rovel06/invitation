@@ -26,6 +26,16 @@ export const COUPLE_PHOTOS: { name: string; role: string; photo?: string }[] = [
   { name: "Ghislain", role: "Le marié", photo: undefined },
 ];
 
+/**
+ * Les deux photos du bandeau de fin (pied de page), de part et d'autre des prénoms.
+ * Déposez les fichiers dans public/images/ puis indiquez leur chemin,
+ * par exemple : photo: "/images/couple-1.jpg". Format portrait conseillé (4:5).
+ */
+export const FOOTER_PHOTOS: { photo?: string; alt: string }[] = [
+  { photo: undefined, alt: "Ariane Dora et Ghislain, photo de couple" },
+  { photo: undefined, alt: "Ariane Dora et Ghislain, seconde photo de couple" },
+];
+
 export const STORY_INTRO =
   "Avant les promesses et les fleurs, il y a eu des regards, des rires, des appels qui ne finissaient jamais. Voici, en quelques chapitres, le chemin qui nous mène jusqu'à vous.";
 

@@ -1,74 +1,127 @@
 import { supabase } from "@/db/supabase";
-import type { RsvpFormData, RsvpResponse } from "@/types/types";
+import type { RsvpFormData, RsvpResponse, TicketData } from "@/types/types";
+
+/* ------------------------------------------------------------------ */
+/* Public : formulaire RSVP et billet                                  */
+/* ------------------------------------------------------------------ */
+
+export type SubmitResult =
+  | { result: "created" | "updated"; token: string; attending: boolean }
+  | { result: "exists" }
+  | { result: "error"; error: string };
 
 /**
- * Submit or update an RSVP response.
- * If the guest_name already exists, the row is updated (upsert by name).
+ * Enregistre une réponse via la fonction serveur submit_rsvp (validation
+ * côté base, e-mail unique). Avec `update = false`, une adresse déjà connue
+ * renvoie { result: "exists" } sans rien modifier.
  */
-export async function submitRsvp(
-  data: RsvpFormData,
-): Promise<{ success: boolean; error?: string }> {
-  // Check for existing entry with the same name (case-insensitive)
-  const { data: existing } = await supabase
-    .from("rsvp_responses")
-    .select("id")
-    .ilike("guest_name", data.guest_name.trim())
-    .maybeSingle();
-
-  if (existing) {
-    const { error } = await supabase
-      .from("rsvp_responses")
-      .update({
-        status: data.status.trim(),
-        email: data.email.trim(),
-        phone_number: data.phone_number.trim(),
-        drink_preference: data.drink_preference.trim(),
-        relationship: data.relationship.trim(),
-        attending: data.attending,
-        message: data.message?.trim() || null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existing.id);
-
-    if (error) return { success: false, error: error.message };
-    return { success: true };
+export async function submitRsvp(data: RsvpFormData, update = false): Promise<SubmitResult> {
+  try {
+    const { data: res, error } = await supabase.rpc("submit_rsvp", {
+      p_status: data.status.trim(),
+      p_guest_name: data.guest_name.trim(),
+      p_email: data.email.trim().toLowerCase(),
+      p_phone_number: data.phone_number.trim(),
+      p_drink_preference: data.drink_preference.trim(),
+      p_relationship: data.relationship.trim(),
+      p_attending: data.attending,
+      p_guest_count: data.guest_count,
+      p_message: data.message?.trim() || null,
+      p_update: update,
+    });
+    if (error) return { result: "error", error: error.message };
+    return res as SubmitResult;
+  } catch (err) {
+    return { result: "error", error: err instanceof Error ? err.message : String(err) };
   }
-
-  const { error } = await supabase.from("rsvp_responses").insert({
-    status: data.status.trim(),
-    guest_name: data.guest_name.trim(),
-    email: data.email.trim(),
-    phone_number: data.phone_number.trim(),
-    drink_preference: data.drink_preference.trim(),
-    relationship: data.relationship.trim(),
-    attending: data.attending,
-    message: data.message?.trim() || null,
-  });
-
-  if (error) return { success: false, error: error.message };
-  return { success: true };
 }
 
-/**
- * Get the total counts of attending / not attending responses.
- */
-export async function getRsvpCounts(): Promise<{
-  attending: number;
-  declining: number;
-}> {
+/** Demande l'envoi du billet par e-mail (fonction serveur send-ticket). */
+export async function requestTicketEmail(token: string): Promise<boolean> {
+  try {
+    const { error } = await supabase.functions.invoke("send-ticket", { body: { token } });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/** Lit un billet par son jeton secret. `null` si introuvable. */
+export async function getTicket(token: string): Promise<TicketData | null> {
+  const { data, error } = await supabase.rpc("get_ticket", { p_token: token });
+  if (error) throw new Error(error.message);
+  return (data as TicketData | null) ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Administration (protégée par RLS : réservée aux admin_users)        */
+/* ------------------------------------------------------------------ */
+
+export async function isAdmin(): Promise<boolean> {
+  const { data, error } = await supabase.rpc("is_admin");
+  if (error) return false;
+  return data === true;
+}
+
+export async function listRsvps(): Promise<RsvpResponse[]> {
   const { data, error } = await supabase
     .from("rsvp_responses")
-    .select("attending")
+    .select("*")
     .order("created_at", { ascending: false })
-    .limit(500);
+    .limit(2000);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as RsvpResponse[];
+}
 
-  if (error || !data) return { attending: 0, declining: 0 };
+export type RsvpPatch = Partial<
+  Pick<
+    RsvpResponse,
+    | "status"
+    | "guest_name"
+    | "email"
+    | "phone_number"
+    | "drink_preference"
+    | "relationship"
+    | "attending"
+    | "guest_count"
+    | "message"
+    | "admin_notes"
+  >
+>;
 
-  const rows = Array.isArray(data) ? data : [];
-  return {
-    attending: rows.filter((r: Pick<RsvpResponse, "attending">) => r.attending)
-      .length,
-    declining: rows.filter((r: Pick<RsvpResponse, "attending">) => !r.attending)
-      .length,
-  };
+export async function updateRsvp(id: string, patch: RsvpPatch): Promise<RsvpResponse> {
+  const clean = { ...patch };
+  if (clean.email) clean.email = clean.email.trim().toLowerCase();
+  const { data, error } = await supabase.from("rsvp_responses").update(clean).eq("id", id).select("*").single();
+  if (error) {
+    if (/duplicate key|unique/i.test(error.message)) throw new Error("Cette adresse e-mail est déjà utilisée par une autre inscription.");
+    throw new Error(error.message);
+  }
+  return data as RsvpResponse;
+}
+
+export async function deleteRsvp(id: string): Promise<void> {
+  const { error } = await supabase.from("rsvp_responses").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+/** Renvoi du billet depuis l'administration (le JWT de l'admin est transmis automatiquement). */
+export async function resendTicket(id: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { data, error } = await supabase.functions.invoke("send-ticket", { body: { id } });
+    if (error) {
+      let detail = error.message;
+      try {
+        const ctx = (error as { context?: Response }).context;
+        const payload = ctx ? await ctx.json() : null;
+        if (payload?.error) detail = payload.error;
+      } catch {
+        /* réponse non JSON */
+      }
+      return { ok: false, error: detail };
+    }
+    return { ok: data?.status === "envoye", error: data?.error };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }

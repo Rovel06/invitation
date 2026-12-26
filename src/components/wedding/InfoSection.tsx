@@ -126,6 +126,7 @@ export default function InfoSection() {
       style={{ background: "hsl(var(--bleu-brume))" }}
     >
       <Backdrop
+        variant={3}
         orbs={[
           { x: "10%", y: "20%", size: 420, opacity: 0.35 },
           { x: "90%", y: "50%", size: 440, tint: 4, opacity: 0.16 },

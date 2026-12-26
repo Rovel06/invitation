@@ -1,3 +1,6 @@
+export type EmailStatus = "en_attente" | "envoi_en_cours" | "envoye" | "echec";
+export type TicketStatus = "genere" | "invalide";
+
 export interface RsvpResponse {
   id: string;
   status: string | null;
@@ -7,7 +10,17 @@ export interface RsvpResponse {
   drink_preference: string | null;
   relationship: string | null;
   attending: boolean;
+  guest_count: number;
   message: string | null;
+  ticket_token: string;
+  ticket_status: TicketStatus;
+  ticket_generated_at: string;
+  email_status: EmailStatus;
+  email_error: string | null;
+  email_attempts: number;
+  email_last_attempt_at: string | null;
+  email_sent_at: string | null;
+  admin_notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -20,7 +33,20 @@ export interface RsvpFormData {
   drink_preference: string;
   relationship: string;
   attending: boolean | null;
+  guest_count: number;
   message?: string;
+}
+
+/** Données publiques d'un billet (lecture par jeton secret) */
+export interface TicketData {
+  status: string | null;
+  guest_name: string;
+  attending: boolean;
+  guest_count: number;
+  relationship: string | null;
+  ticket_status: TicketStatus;
+  reference: string;
+  updated_at: string;
 }
 
 export interface CountdownTime {

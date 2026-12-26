@@ -63,6 +63,7 @@ export default function ProgramSection() {
       style={{ background: "hsl(var(--bleu-ciel))" }}
     >
       <Backdrop
+        variant={2}
         orbs={[
           { x: "15%", y: "30%", size: 460, opacity: 0.55 },
           { x: "85%", y: "70%", size: 460, opacity: 0.55 },
