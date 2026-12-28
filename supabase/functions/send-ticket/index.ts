@@ -3,15 +3,21 @@
 // Appels acceptés (POST, JSON) :
 //   { token: "<ticket_token>" }  -> appelé par le site juste après un RSVP
 //   { id: "<rsvp id>" }          -> renvoi depuis l'administration (JWT admin requis)
+//   { check: true }              -> diagnostic de la configuration (JWT admin requis)
 //
 // Secrets à définir (Edge Functions > Secrets) :
 //   SITE_URL            adresse publique du site, ex. "https://votre-site.vercel.app"
-//   Envoi par Gmail (prioritaire) :
+//   Envoi par Brevo (prioritaire) :
+//     BREVO_API_KEY       clé API Brevo (commence par "xkeysib-")
+//     MAIL_FROM_EMAIL     adresse d'expédition validée dans Brevo (facultatif, voir DEFAULT_FROM_EMAIL)
+//     MAIL_FROM_NAME      nom affiché (facultatif, voir DEFAULT_FROM_NAME)
+//     MAIL_REPLY_TO       adresse de réponse (facultatif, par défaut l'adresse d'expédition)
+//   Ou envoi par Gmail :
 //     GMAIL_USER          adresse Gmail expéditrice
 //     GMAIL_APP_PASSWORD  mot de passe d'application Google (16 caractères)
-//     MAIL_FROM_NAME      nom affiché (facultatif, par défaut le nom des mariés)
 //   Ou envoi par Resend (nécessite un nom de domaine vérifié) :
 //     RESEND_API_KEY, MAIL_FROM
+// Aucune de ces clés n'est lue par le site : elles restent côté serveur.
 // Fournis automatiquement par Supabase : SUPABASE_URL, SUPABASE_ANON_KEY,
 // SUPABASE_SERVICE_ROLE_KEY (jamais exposée au navigateur).
 
@@ -33,6 +39,10 @@ const PUBLIC_MAX_ATTEMPTS = 6;
 // Informations de l'événement (identiques à celles du site : src/components/wedding/eventData.ts)
 const COUPLE = "Ariane Dora & Ghislain";
 const THEME = "Amour et Tradition";
+/** Expéditeur par défaut (une adresse n'est pas un secret, la clé API si) */
+const DEFAULT_FROM_EMAIL = "mariage.arianeghislain@gmail.com";
+const DEFAULT_FROM_NAME = "Ariane & Ghislain";
+const BREVO_API = "https://api.brevo.com/v3";
 const EVENTS = [
   { title: "Dot au village FOMOPEA", when: "Samedi 26 juin 2027 · 17h", where: "Village FOMOPEA, Dschang" },
   { title: "Cérémonie civile", when: "Samedi 3 juillet 2027 · 12h", where: "Mairie d'Efoulan, Yaoundé 6" },
@@ -61,6 +71,30 @@ const esc = (s: string) =>
 
 function reference(token: string) {
   return token.replace(/-/g, "").slice(0, 8).toUpperCase();
+}
+
+/** Traduit une réponse d'erreur de Brevo en message clair pour l'administration */
+function brevoError(status: number, detail: string, sender: string) {
+  let code = "";
+  let message = detail;
+  try {
+    const parsed = JSON.parse(detail);
+    code = String(parsed.code ?? "");
+    message = String(parsed.message ?? detail);
+  } catch {
+    /* réponse non JSON */
+  }
+  if (status === 401) return "Brevo a refusé la clé API : vérifiez le secret BREVO_API_KEY";
+  if (/not yet activated|not activated/i.test(message)) {
+    return "Compte Brevo pas encore activé pour l'envoi : terminez l'activation dans Brevo";
+  }
+  if (/sender/i.test(message) && /valid|verif|authent/i.test(message)) {
+    return `Adresse d'expédition ${sender} non validée dans Brevo (Expéditeurs, domaines et IP dédiées)`;
+  }
+  if (status === 402 || /credit|quota|limit/i.test(message)) {
+    return "Quota d'envoi Brevo atteint pour aujourd'hui : réessayez demain";
+  }
+  return `Brevo a refusé l'envoi (${status}${code ? ` ${code}` : ""}) : ${message}`;
 }
 
 function buildEmail(row: Row, ticketUrl: string) {
@@ -147,11 +181,14 @@ Deno.serve(async (req) => {
   const gmailUser = Deno.env.get("GMAIL_USER")?.trim();
   // Google affiche le mot de passe d'application par blocs de 4 : les espaces sont retirés
   const gmailPassword = Deno.env.get("GMAIL_APP_PASSWORD")?.replace(/\s+/g, "");
-  const fromName = Deno.env.get("MAIL_FROM_NAME")?.trim() || COUPLE;
+  const brevoKey = Deno.env.get("BREVO_API_KEY")?.trim();
+  const fromName = Deno.env.get("MAIL_FROM_NAME")?.trim() || DEFAULT_FROM_NAME;
+  const fromEmail = (Deno.env.get("MAIL_FROM_EMAIL")?.trim() || DEFAULT_FROM_EMAIL).toLowerCase();
+  const replyTo = Deno.env.get("MAIL_REPLY_TO")?.trim() || fromEmail;
   const siteUrl = (Deno.env.get("SITE_URL") ?? "").replace(/\/+$/, "");
   if (!url || !serviceKey || !anonKey) return json({ error: "Configuration Supabase manquante" }, 500);
 
-  let body: { token?: string; id?: string };
+  let body: { token?: string; id?: string; check?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -164,9 +201,8 @@ Deno.serve(async (req) => {
   let row: Row | null = null;
   let fromAdmin = false;
 
-  if (body.id) {
-    // Renvoi depuis l'administration : l'appelant doit être un administrateur
-    if (!UUID.test(body.id)) return json({ error: "Identifiant invalide" }, 400);
+  /** Vérifie que l'appelant est un administrateur ; renvoie la réponse d'erreur sinon */
+  const requireAdmin = async (): Promise<Response | null> => {
     const auth = req.headers.get("Authorization") ?? "";
     const userClient = createClient(url, anonKey, {
       global: { headers: { Authorization: auth } },
@@ -177,6 +213,51 @@ Deno.serve(async (req) => {
     if (!uid) return json({ error: "Authentification requise" }, 401);
     const { data: adminRow } = await db.from("admin_users").select("user_id").eq("user_id", uid).maybeSingle();
     if (!adminRow) return json({ error: "Accès réservé aux administrateurs" }, 403);
+    return null;
+  };
+
+  const useBrevo = Boolean(brevoKey);
+  const useGmail = !useBrevo && Boolean(gmailUser && gmailPassword);
+  const useResend = !useBrevo && !useGmail && Boolean(resendKey && from);
+
+  if (body.check) {
+    // Diagnostic réservé à l'administration : aucun e-mail n'est envoyé
+    const denied = await requireAdmin();
+    if (denied) return denied;
+    const report: Record<string, unknown> = {
+      provider: useBrevo ? "brevo" : useGmail ? "gmail" : useResend ? "resend" : null,
+      siteUrl: siteUrl || null,
+      sender: useBrevo ? fromEmail : useGmail ? gmailUser : useResend ? from : null,
+      senderName: fromName,
+      replyTo: useBrevo ? replyTo : null,
+    };
+    const problems: string[] = [];
+    if (!siteUrl) problems.push("Secret SITE_URL manquant");
+    if (!report.provider) problems.push("Aucun service d'e-mail configuré : ajoutez le secret BREVO_API_KEY");
+    if (useBrevo) {
+      try {
+        const res = await fetch(`${BREVO_API}/senders`, { headers: { "api-key": brevoKey as string, accept: "application/json" } });
+        if (!res.ok) {
+          problems.push(brevoError(res.status, await res.text(), fromEmail));
+        } else {
+          const list = ((await res.json()).senders ?? []) as { email: string; active: boolean }[];
+          const sender = list.find((s) => s.email?.toLowerCase() === fromEmail);
+          report.senderStatus = !sender ? "absent" : sender.active ? "valide" : "non_valide";
+          if (!sender) problems.push(`L'adresse ${fromEmail} n'est pas enregistrée comme expéditeur dans Brevo`);
+          else if (!sender.active) problems.push(`L'adresse ${fromEmail} est enregistrée dans Brevo mais pas encore validée`);
+        }
+      } catch (err) {
+        problems.push(`Brevo injoignable : ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return json({ ok: problems.length === 0, ...report, problems });
+  }
+
+  if (body.id) {
+    // Renvoi depuis l'administration : l'appelant doit être un administrateur
+    if (!UUID.test(body.id)) return json({ error: "Identifiant invalide" }, 400);
+    const denied = await requireAdmin();
+    if (denied) return denied;
     fromAdmin = true;
     const { data } = await db.from("rsvp_responses").select(columns).eq("id", body.id).maybeSingle();
     row = data as Row | null;
@@ -192,6 +273,9 @@ Deno.serve(async (req) => {
 
   // Protection anti-abus pour les appels publics
   if (!fromAdmin) {
+    // Déjà envoyé : seul un renvoi depuis l'administration peut le réexpédier
+    // (une nouvelle réponse au formulaire remet le statut à "en_attente")
+    if (row.email_status === "envoye") return json({ status: "envoye", skipped: "déjà envoyé" });
     const last = row.email_last_attempt_at ? Date.parse(row.email_last_attempt_at) : 0;
     if (Date.now() - last < PUBLIC_COOLDOWN_MS && row.email_status !== "en_attente") {
       return json({ status: row.email_status, skipped: "délai" });
@@ -209,26 +293,42 @@ Deno.serve(async (req) => {
     return json({ status: "echec", error: message }, code);
   };
 
-  await db
+  // Réservation atomique de l'envoi : si deux appels arrivent en même temps
+  // (double clic, deux onglets), un seul passe et l'autre est ignoré.
+  const { data: claimed } = await db
     .from("rsvp_responses")
     .update({
       email_status: "envoi_en_cours",
       email_attempts: row.email_attempts + 1,
       email_last_attempt_at: new Date().toISOString(),
     })
-    .eq("id", row.id);
+    .eq("id", row.id)
+    .eq("email_attempts", row.email_attempts)
+    .select("id");
+  if (!claimed?.length) return json({ status: "envoi_en_cours", skipped: "envoi déjà en cours" });
 
-  const useGmail = Boolean(gmailUser && gmailPassword);
-  if (!siteUrl || (!useGmail && !(resendKey && from))) {
-    return fail(
-      "Service d'e-mail non configuré (SITE_URL, puis GMAIL_USER et GMAIL_APP_PASSWORD, ou RESEND_API_KEY et MAIL_FROM)",
-      500,
-    );
+  if (!siteUrl || !(useBrevo || useGmail || useResend)) {
+    return fail("Service d'e-mail non configuré : secrets SITE_URL et BREVO_API_KEY requis", 500);
   }
 
   const mail = buildEmail(row, `${siteUrl}/billet/${row.ticket_token}`);
   try {
-    if (useGmail) {
+    if (useBrevo) {
+      const res = await fetch(`${BREVO_API}/smtp/email`, {
+        method: "POST",
+        headers: { "api-key": brevoKey as string, accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sender: { name: fromName, email: fromEmail },
+          replyTo: { name: fromName, email: replyTo },
+          to: [{ email: row.email, name: row.guest_name }],
+          subject: mail.subject,
+          htmlContent: mail.html,
+          textContent: mail.text,
+          tags: ["billet-mariage"],
+        }),
+      });
+      if (!res.ok) return fail(brevoError(res.status, await res.text(), fromEmail));
+    } else if (useGmail) {
       const transport = nodemailer.createTransport({
         host: "smtp.gmail.com",
         port: 465,

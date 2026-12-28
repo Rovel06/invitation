@@ -105,6 +105,42 @@ export async function deleteRsvp(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+export type EmailSetupReport = {
+  ok: boolean;
+  provider: "brevo" | "gmail" | "resend" | null;
+  sender: string | null;
+  senderName: string | null;
+  problems: string[];
+};
+
+/** Diagnostic de la configuration d'envoi (réservé à l'administration, n'envoie aucun e-mail). */
+export async function checkEmailSetup(): Promise<EmailSetupReport> {
+  const failed = (problem: string): EmailSetupReport => ({
+    ok: false,
+    provider: null,
+    sender: null,
+    senderName: null,
+    problems: [problem],
+  });
+  try {
+    const { data, error } = await supabase.functions.invoke("send-ticket", { body: { check: true } });
+    if (error) {
+      let detail = error.message;
+      try {
+        const ctx = (error as { context?: Response }).context;
+        const payload = ctx ? await ctx.json() : null;
+        if (payload?.error) detail = payload.error;
+      } catch {
+        /* réponse non JSON */
+      }
+      return failed(detail);
+    }
+    return data as EmailSetupReport;
+  } catch (err) {
+    return failed(err instanceof Error ? err.message : String(err));
+  }
+}
+
 /** Renvoi du billet depuis l'administration (le JWT de l'admin est transmis automatiquement). */
 export async function resendTicket(id: string): Promise<{ ok: boolean; error?: string }> {
   try {

@@ -10,6 +10,7 @@ import {
   Loader2,
   LogOut,
   Mail,
+  MailCheck,
   Pencil,
   RefreshCw,
   Search,
@@ -33,7 +34,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WeddingRings } from "@/components/wedding/Ornaments";
 import { COUPLE, RELATIONSHIPS, STATUSES, THEME } from "@/components/wedding/eventData";
-import { deleteRsvp, isAdmin, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
+import { checkEmailSetup, deleteRsvp, isAdmin, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
 import type { EmailStatus, RsvpResponse } from "@/types/types";
 
 const B1 = "hsl(var(--bleu-1))";
@@ -401,6 +402,19 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [toDelete, setToDelete] = useState<RsvpResponse | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
+  const [checkingMail, setCheckingMail] = useState(false);
+
+  async function checkMail() {
+    setCheckingMail(true);
+    const report = await checkEmailSetup();
+    setCheckingMail(false);
+    if (report.ok) {
+      const provider = report.provider === "brevo" ? "Brevo" : report.provider === "gmail" ? "Gmail" : "Resend";
+      toast.success(`Envoi des e-mails prêt (${provider}) : ${report.senderName} <${report.sender}>`, { duration: 8000 });
+    } else {
+      toast.error(`Envoi des e-mails non prêt : ${report.problems.join(" · ")}`, { duration: 12000 });
+    }
+  }
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -512,6 +526,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => load()} disabled={loading} className={GHOST_BTN}>
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" /> Actualiser
+            </button>
+            <button type="button" onClick={checkMail} disabled={checkingMail} className={GHOST_BTN}>
+              {checkingMail ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <MailCheck className="h-4 w-4" aria-hidden="true" />}
+              Tester l'envoi
             </button>
             <button type="button" onClick={exportCsv} disabled={!filtered.length} className={GHOST_BTN}>
               <Download className="h-4 w-4" aria-hidden="true" /> Export CSV
