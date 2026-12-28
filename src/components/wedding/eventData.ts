@@ -5,13 +5,13 @@
  */
 export const COUPLE = "Ariane Dora & Ghislain";
 export const THEME = "Amour et Tradition";
-export const DATES_LABEL = "22 & 26 juin 2027 · Dschang & Yaoundé";
+export const DATES_LABEL = "26 juin & 3 juillet 2027 · Dschang & Yaoundé";
 
 export const EVENTS = [
-  { title: "Dot au village FOMOPEA", when: "Mardi 22 juin 2027 · 17h", where: "Village FOMOPEA, Dschang" },
-  { title: "Cérémonie civile", when: "Samedi 26 juin 2027 · 12h", where: "Mairie d'Efoulan, Yaoundé 6" },
-  { title: "Vin d'honneur", when: "Samedi 26 juin 2027 · 17h", where: "Platinium Lounge, Tamtam" },
-  { title: "Soirée", when: "Samedi 26 juin 2027 · 20h", where: "Salle de fête de Kamthe Hôtel" },
+  { title: "Dot au village FOMOPEA", when: "Samedi 26 juin 2027 · 17h", where: "Village FOMOPEA, Dschang" },
+  { title: "Cérémonie civile", when: "Samedi 3 juillet 2027 · 12h", where: "Mairie d'Efoulan, Yaoundé 6" },
+  { title: "Vin d'honneur", when: "Samedi 3 juillet 2027 · 17h", where: "Platinium Lounge, Tamtam" },
+  { title: "Soirée", when: "Samedi 3 juillet 2027 · 20h", where: "Salle de fête de Kamthe Hôtel" },
 ];
 
 export const STATUSES = ["M.", "Mlle", "Mme", "M. & Mme"] as const;

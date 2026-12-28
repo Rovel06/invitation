@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ArrowDown,
   ArrowUp,
@@ -10,6 +11,7 @@ import {
 import SectionReveal from "./SectionReveal";
 import DecoDivider from "./DecoDivider";
 import Backdrop from "./Backdrop";
+import FloralCorners from "./FloralCorners";
 import { FloralSprig, Heart, PetalRain, Ribbon } from "./Ornaments";
 import {
   COUPLE_PHOTOS,
@@ -149,14 +151,14 @@ function Chapter({
             {chapter.text}
           </p>
           {isLast && (
-            <a
-              href="#programme"
+            <Link
+              to="/programme"
               className="no-print mt-4 inline-flex items-center gap-1.5 text-xs font-semibold underline decoration-[hsl(var(--bleu-5))] decoration-2 underline-offset-4 transition-opacity hover:opacity-75"
               style={{ color: "hsl(var(--bleu-1))" }}
             >
               Voir le programme des célébrations
               <ArrowDown className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-            </a>
+            </Link>
           )}
         </div>
 
@@ -177,19 +179,19 @@ function Chapter({
 
 const NEXT_LINKS = [
   {
-    href: "#programme",
+    href: "/programme",
     label: "Le programme",
-    hint: "22 & 26 juin 2027",
+    hint: "26 juin & 3 juillet 2027",
     icon: CalendarDays,
   },
   {
-    href: "#rsvp",
+    href: "/reponse",
     label: "Confirmer ma présence",
     hint: "Avant le 1er mai 2027",
     icon: ClipboardCheck,
   },
   {
-    href: "#infos",
+    href: "/infos",
     label: "Lieux & horaires",
     hint: "Dschang & Yaoundé",
     icon: MapPin,
@@ -236,10 +238,11 @@ export default function StorySection() {
       if (!frame) frame = requestAnimationFrame(update);
     };
     update();
-    window.addEventListener("scroll", onScroll, { passive: true });
+    // capture : le défilement a lieu dans le conteneur de l'écran, pas dans la fenêtre
+    document.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("resize", onScroll);
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      document.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
@@ -284,16 +287,9 @@ export default function StorySection() {
           { kind: "rose", side: "right", top: "95%", size: 340 },
         ]}
       />
+      <FloralCorners variant={2} />
       {/* En-tête */}
       <div className="relative z-10 px-6 pb-10 pt-28 text-center sm:pt-24">
-        <FloralSprig
-          flip="y"
-          className="absolute left-0 top-0 w-32 opacity-60 sm:w-48 lg:w-60"
-        />
-        <FloralSprig
-          flip="xy"
-          className="absolute right-0 top-0 w-32 opacity-60 sm:w-48 lg:w-60"
-        />
         <SectionReveal className="relative mx-auto max-w-md">
           <p className="eyebrow" style={{ color: "hsl(var(--bleu-2))" }}>
             Il était une fois
@@ -468,8 +464,8 @@ export default function StorySection() {
             Poursuivez <em className="font-light">la découverte</em>
           </h3>
 
-          <a
-            href="#avant-programme"
+          <Link
+            to="/theme"
             className="group mt-7 flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-semibold tracking-[0.06em] transition-all active:scale-[0.98]"
             style={{
               background: "linear-gradient(135deg, hsl(224 55% 30%), hsl(var(--bleu-nuit)) 70%)",
@@ -483,13 +479,13 @@ export default function StorySection() {
               strokeWidth={2}
               aria-hidden="true"
             />
-          </a>
+          </Link>
 
           <div className="mt-4 grid gap-3 @2xl:grid-cols-3">
             {NEXT_LINKS.map(({ href, label, hint, icon: Icon }) => (
-              <a
+              <Link
                 key={href}
-                href={href}
+                to={href}
                 className="paper-card group flex items-center gap-3 p-4 text-left transition-transform duration-300 hover:-translate-y-0.5"
               >
                 <span
@@ -509,17 +505,17 @@ export default function StorySection() {
                   strokeWidth={1.8}
                   aria-hidden="true"
                 />
-              </a>
+              </Link>
             ))}
           </div>
 
-          <a
-            href="#accueil"
+          <Link
+            to="/"
             className="mt-6 inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-[hsl(var(--bleu-1))]"
           >
             <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
             Retour à l'accueil
-          </a>
+          </Link>
         </SectionReveal>
       </div>
     </section>

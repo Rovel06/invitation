@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { requestTicketEmail, submitRsvp } from "@/services/api";
 import type { RsvpFormData } from "@/types/types";
@@ -16,12 +16,13 @@ import {
 import { MAX_GUESTS } from "./eventData";
 import SectionReveal from "./SectionReveal";
 import RsvpVideoLayer from "./RsvpVideoLayer";
-import { FloralSprig, PetalRain, ROUGE, WeddingRings } from "./Ornaments";
+import { PetalRain, ROUGE, WeddingRings } from "./Ornaments";
+import FloralCorners from "./FloralCorners";
 import { Heart, X, CheckCircle2, Ticket } from "lucide-react";
 
 type Attending = "yes" | "no" | null;
 
-export default function RsvpSection() {
+export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
   const [status, setStatus] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -197,8 +198,7 @@ export default function RsvpSection() {
         }}
       />
       <PetalRain count={6} />
-      <FloralSprig tone="dark" className="absolute bottom-0 left-0 w-36 opacity-50 sm:w-64" />
-      <FloralSprig tone="dark" flip="x" className="absolute bottom-0 right-0 w-36 opacity-50 sm:w-64" />
+      <FloralCorners variant={4} />
       <SectionReveal className="relative mx-auto max-w-sm text-center sm:max-w-2xl">
         <WeddingRings width={88} className="mx-auto mb-4" />
         <p className="eyebrow" style={{ color: "hsl(var(--bleu-5))" }}>
@@ -602,6 +602,7 @@ export default function RsvpSection() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {footer}
     </section>
   );
 }

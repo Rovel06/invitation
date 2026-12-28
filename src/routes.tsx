@@ -20,7 +20,8 @@ export interface RouteConfig {
 export const routes: RouteConfig[] = [
   {
     name: "Invitation de Mariage",
-    path: "/",
+    // Un segment facultatif par écran : /, /histoire, /theme, /programme, /reponse, /infos
+    path: "/:screen?",
     element: <InvitationPage />,
     public: true,
   },

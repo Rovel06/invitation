@@ -48,7 +48,7 @@ export const DRESS_CODE: {
 }[] = [
   {
     event: "La dot",
-    when: "Mardi 22 juin · Dschang",
+    when: "Samedi 26 juin · Dschang",
     title: "Tenue traditionnelle",
     description: "Place à la tradition : tenue traditionnelle, idéalement dans le tissu de l'événement.",
     looks: [
@@ -58,7 +58,7 @@ export const DRESS_CODE: {
   },
   {
     event: "Civil & soirée",
-    when: "Samedi 26 juin · Yaoundé",
+    when: "Samedi 3 juillet · Yaoundé",
     title: "Tenue de cérémonie",
     description: "Élégance et raffinement, en reprenant les couleurs de l'événement.",
     looks: [

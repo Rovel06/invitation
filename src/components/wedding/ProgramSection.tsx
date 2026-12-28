@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
 import SectionReveal from "./SectionReveal";
 import DecoDivider from "./DecoDivider";
 import Backdrop from "./Backdrop";
-import { FloralSprig, Heart, WeddingRings } from "./Ornaments";
+import { Heart, WeddingRings } from "./Ornaments";
+import FloralCorners from "./FloralCorners";
 import { Flower2, Music, Sparkles, Wine } from "lucide-react";
 
 type Icon = React.ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -16,7 +18,7 @@ interface ProgramDay {
 const PROGRAM: ProgramDay[] = [
   {
     label: "Jour I",
-    date: "Mardi 22 juin 2027",
+    date: "Samedi 26 juin 2027",
     city: "Dschang",
     events: [
       {
@@ -30,7 +32,7 @@ const PROGRAM: ProgramDay[] = [
   },
   {
     label: "Jour II",
-    date: "Samedi 26 juin 2027",
+    date: "Samedi 3 juillet 2027",
     city: "Yaoundé",
     events: [
       {
@@ -55,7 +57,7 @@ const PROGRAM: ProgramDay[] = [
   },
 ];
 
-export default function ProgramSection() {
+export default function ProgramSection({ footer }: { footer?: ReactNode } = {}) {
   return (
     <section
       id="programme"
@@ -74,12 +76,11 @@ export default function ProgramSection() {
           { kind: "rings", side: "right", top: "38%", size: 300, rotate: 8 },
         ]}
       />
-      <FloralSprig flip="y" className="absolute left-0 top-0 w-28 opacity-45 sm:w-48" />
-      <FloralSprig flip="xy" className="absolute right-0 top-0 w-28 opacity-45 sm:w-48" />
+      <FloralCorners variant={3} />
       <SectionReveal className="relative mx-auto max-w-sm sm:max-w-xl lg:max-w-5xl">
         <div className="text-center">
           <p className="eyebrow" style={{ color: "hsl(var(--bleu-1))" }}>
-            22 &amp; 26 juin 2027
+            26 juin &amp; 3 juillet 2027
           </p>
           <h2
             className="mt-3 font-display text-[2.3rem] font-normal leading-tight sm:text-[3rem]"
@@ -178,7 +179,7 @@ export default function ProgramSection() {
                     className="relative mt-3 font-display text-2xl font-light tracking-[0.3em]"
                     style={{ color: "hsl(var(--bleu-1))" }}
                   >
-                    22 · 06 · 2027
+                    26 · 06 · 2027
                   </p>
                   <div className="relative mt-2 flex items-center gap-2">
                     <Heart size={9} />
@@ -193,6 +194,7 @@ export default function ProgramSection() {
           ))}
         </div>
       </SectionReveal>
+      {footer}
     </section>
   );
 }

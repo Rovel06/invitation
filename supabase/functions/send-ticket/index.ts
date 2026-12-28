@@ -34,10 +34,10 @@ const PUBLIC_MAX_ATTEMPTS = 6;
 const COUPLE = "Ariane Dora & Ghislain";
 const THEME = "Amour et Tradition";
 const EVENTS = [
-  { title: "Dot au village FOMOPEA", when: "Mardi 22 juin 2027 · 17h", where: "Village FOMOPEA, Dschang" },
-  { title: "Cérémonie civile", when: "Samedi 26 juin 2027 · 12h", where: "Mairie d'Efoulan, Yaoundé 6" },
-  { title: "Vin d'honneur", when: "Samedi 26 juin 2027 · 17h", where: "Platinium Lounge, Tamtam" },
-  { title: "Soirée", when: "Samedi 26 juin 2027 · 20h", where: "Salle de fête de Kamthe Hôtel" },
+  { title: "Dot au village FOMOPEA", when: "Samedi 26 juin 2027 · 17h", where: "Village FOMOPEA, Dschang" },
+  { title: "Cérémonie civile", when: "Samedi 3 juillet 2027 · 12h", where: "Mairie d'Efoulan, Yaoundé 6" },
+  { title: "Vin d'honneur", when: "Samedi 3 juillet 2027 · 17h", where: "Platinium Lounge, Tamtam" },
+  { title: "Soirée", when: "Samedi 3 juillet 2027 · 20h", where: "Salle de fête de Kamthe Hôtel" },
 ];
 
 type Row = {
@@ -76,7 +76,7 @@ function buildEmail(row: Row, ticketUrl: string) {
     <tr><td style="background:${navy};padding:36px 24px;text-align:center;border-radius:20px 20px 0 0">
       <div style="font:600 11px/1 Arial,sans-serif;letter-spacing:4px;color:#A0CFED;text-transform:uppercase">${THEME}</div>
       <div style="font:italic 34px/1.2 Georgia,'Times New Roman',serif;color:#ffffff;margin-top:14px">${COUPLE}</div>
-      <div style="font:600 11px/1 Arial,sans-serif;letter-spacing:3px;color:${gold};margin-top:14px">22 &amp; 26 JUIN 2027 · DSCHANG &amp; YAOUNDÉ</div>
+      <div style="font:600 11px/1 Arial,sans-serif;letter-spacing:3px;color:${gold};margin-top:14px">26 JUIN &amp; 3 JUILLET 2027 · DSCHANG &amp; YAOUNDÉ</div>
     </td></tr>`;
 
   if (!row.attending) {

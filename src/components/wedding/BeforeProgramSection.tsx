@@ -1,20 +1,12 @@
-import { CalendarDays, ClipboardCheck, Heart, MapPin, Sparkles } from "lucide-react";
 import SectionReveal from "./SectionReveal";
 import DecoDivider from "./DecoDivider";
 import Backdrop from "./Backdrop";
 import ThemeBlock from "./ThemeBlock";
-
-const SECTION_LINKS = [
-  { href: "#accueil", label: "Accueil", icon: Heart },
-  { href: "#theme", label: "Thème", icon: Sparkles },
-  { href: "#programme", label: "Programme", icon: CalendarDays },
-  { href: "#rsvp", label: "Réponse", icon: ClipboardCheck },
-  { href: "#infos", label: "Infos", icon: MapPin },
-];
+import ScreenLinksBar from "./ScreenLinksBar";
 
 const DAYS = [
-  { weekday: "Mardi", day: "22", month: "juin 2027", city: "Dschang", label: "La dot" },
-  { weekday: "Samedi", day: "26", month: "juin 2027", city: "Yaoundé", label: "Civil & soirée" },
+  { weekday: "Samedi", day: "26", month: "juin 2027", city: "Dschang", label: "La dot" },
+  { weekday: "Samedi", day: "03", month: "juillet 2027", city: "Yaoundé", label: "Civil & soirée" },
 ];
 
 export default function BeforeProgramSection() {
@@ -94,29 +86,7 @@ export default function BeforeProgramSection() {
 
       <ThemeBlock />
 
-      <nav
-        aria-label="Navigation entre les sections"
-        className="no-print relative z-10 mx-auto mt-10 grid w-full max-w-[26rem] grid-cols-5 max-[359px]:-mx-3 max-[359px]:w-[calc(100%+1.5rem)] gap-0.5 sm:max-w-lg sm:gap-1 rounded-full p-1.5 shadow-[0_14px_30px_-14px_hsl(var(--bleu-nuit)_/_0.55)]"
-        style={{ background: "hsl(var(--bleu-nuit))" }}
-      >
-        {SECTION_LINKS.map(({ href, label, icon: Icon }) => (
-          <a
-            key={href}
-            href={href}
-            className="flex min-w-0 flex-col items-center gap-0.5 rounded-full px-0.5 py-2 text-[0.56rem] font-medium tracking-normal min-[360px]:text-[0.6rem] sm:px-1 sm:text-[0.66rem] sm:tracking-wide transition-colors hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline-none"
-            style={{ color: "hsl(var(--bleu-brume))" }}
-          >
-            <Icon
-              className="h-4 w-4"
-              strokeWidth={1.6}
-              aria-hidden="true"
-              style={{ color: Icon === Heart ? "#FF7A88" : "hsl(var(--bleu-5))" }}
-              fill={Icon === Heart ? "#FF7A88" : "none"}
-            />
-            <span className="max-w-full truncate">{label}</span>
-          </a>
-        ))}
-      </nav>
+      <ScreenLinksBar current="theme" />
     </section>
   );
 }

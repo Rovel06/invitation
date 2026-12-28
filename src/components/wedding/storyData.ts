@@ -76,7 +76,7 @@ export const STORY_CHAPTERS: StoryChapter[] = [
     id: "mariage",
     period: "2027",
     title: "Le mariage",
-    tagline: "22 & 26 juin 2027",
+    tagline: "26 juin & 3 juillet 2027",
     text: "La dot au village FOMOPEA, puis le civil et la soirée à Yaoundé : deux célébrations pour unir nos familles et partager notre bonheur avec vous. Le plus beau chapitre reste à écrire, et nous voulons l'écrire entourés de ceux que nous aimons.",
     photoAlt: "Photo des mariés",
   },

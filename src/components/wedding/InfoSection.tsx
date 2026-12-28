@@ -1,33 +1,33 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import SectionReveal from "./SectionReveal";
 import DecoDivider from "./DecoDivider";
 import Backdrop from "./Backdrop";
-import { FloralSprig } from "./Ornaments";
+import FloralCorners from "./FloralCorners";
 import { ChevronDown, Clock, MapPin, Navigation } from "lucide-react";
 
 const LOCATIONS = [
   {
     title: "Dot au village FOMOPEA",
     address: "Village FOMOPEA, Dschang",
-    time: "22 juin 2027 · à partir de 17h",
+    time: "26 juin 2027 · à partir de 17h",
     query: "Village FOMOPEA Dschang Cameroon",
   },
   {
     title: "Cérémonie civile",
     address: "Mairie d'Efoulan, Yaoundé 6",
-    time: "26 juin 2027 · à partir de 12h",
+    time: "3 juillet 2027 · à partir de 12h",
     query: "Mairie d'Efoulan Yaoundé 6 Cameroon",
   },
   {
     title: "Vin d'honneur",
     address: "Platinium Lounge, Tamtam",
-    time: "26 juin 2027 · à partir de 17h",
+    time: "3 juillet 2027 · à partir de 17h",
     query: "Platinium Lounge Tamtam Yaoundé Cameroon",
   },
   {
     title: "Soirée",
     address: "Salle de fête de Kamthe Hôtel",
-    time: "26 juin 2027 · à partir de 20h",
+    time: "3 juillet 2027 · à partir de 20h",
     query: "Salle de fête de Kamthe Hôtel Yaoundé Cameroon",
   },
 ];
@@ -118,7 +118,7 @@ function LocationCard({
   );
 }
 
-export default function InfoSection() {
+export default function InfoSection({ footer }: { footer?: ReactNode } = {}) {
   return (
     <section
       id="infos"
@@ -137,8 +137,7 @@ export default function InfoSection() {
           { kind: "rings", side: "right", top: "26%", size: 300, rotate: -6 },
         ]}
       />
-      <FloralSprig className="absolute bottom-0 left-0 w-28 opacity-45 sm:w-36 xl:w-56" />
-      <FloralSprig flip="x" className="absolute bottom-0 right-0 w-28 opacity-45 sm:w-36 xl:w-56" />
+      <FloralCorners variant={1} />
       <SectionReveal className="relative z-10 mx-auto max-w-sm sm:max-w-xl lg:max-w-5xl">
         <div className="text-center">
           <p className="eyebrow" style={{ color: "hsl(var(--bleu-2))" }}>
@@ -161,6 +160,7 @@ export default function InfoSection() {
           ))}
         </div>
       </SectionReveal>
+      {footer}
     </section>
   );
 }

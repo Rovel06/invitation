@@ -3,20 +3,46 @@ import Countdown from "./Countdown";
 import DecoDivider from "./DecoDivider";
 import { FloralSprig, PetalRain } from "./Ornaments";
 import { ArrowDown } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 
 const HERO_IMAGE =
   "https://miaoda-site-img.s3cdn.medo.dev/images/KLing_eab9c6ac-6678-4b9e-9493-a6b525e8bc0d.jpg";
 
 const CELEBRATIONS = [
-  { date: "22 juin", city: "Dschang", detail: "Dot au village FOMOPEA" },
-  { date: "26 juin", city: "Yaoundé", detail: "Civil et soirée à Yaoundé" },
+  { date: "26 juin", city: "Dschang", detail: "Dot au village FOMOPEA" },
+  { date: "3 juillet", city: "Yaoundé", detail: "Civil et soirée à Yaoundé" },
 ];
 
 export default function HeroSection() {
+  const navigate = useNavigate();
+  const sectionRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // L'accueil tient toujours dans l'écran, sans défilement : si le contenu est plus haut
+  // que la place disponible, il est réduit proportionnellement.
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    const content = contentRef.current;
+    if (!section || !content) return;
+    const fit = () => {
+      const available = section.clientHeight;
+      const needed = content.offsetHeight; // hauteur naturelle, indépendante de l'échelle
+      if (!available || !needed) return; // écran masqué
+      const scale = Math.min(1, available / needed);
+      content.style.transform = scale < 1 ? `scale(${scale.toFixed(4)})` : "";
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(section);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
   return (
     <section
+      ref={sectionRef}
       id="accueil"
-      className="print-page relative flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden"
+      className="print-page relative flex min-h-0 flex-col items-center justify-center overflow-hidden"
       style={{ background: "hsl(225 55% 13%)" }}
     >
       {/* Voile bleu nuit sur la photo (fond sombre d'origine) */}
@@ -57,7 +83,10 @@ export default function HeroSection() {
       <div className="arch-frame pointer-events-none absolute inset-x-5 top-5 bottom-5 z-10 sm:inset-x-auto sm:left-1/2 sm:w-[36rem] sm:-translate-x-1/2" />
       <div className="arch-frame-inner pointer-events-none absolute inset-x-[1.6rem] top-[1.6rem] bottom-[1.6rem] z-10 sm:inset-x-auto sm:left-1/2 sm:w-[35.3rem] sm:-translate-x-1/2" />
 
-      <div className="relative z-20 mx-auto flex w-full max-w-sm flex-col items-center px-8 pb-32 pt-24 text-center sm:pb-40 lg:pb-12 min-[360px]:px-10 sm:max-w-[30rem] sm:px-6 sm:pt-28">
+      <div
+        ref={contentRef}
+        className="relative z-20 mx-auto flex w-full max-w-sm shrink-0 origin-center flex-col items-center px-8 py-10 text-center min-[360px]:px-10 sm:max-w-[30rem] sm:px-6 sm:py-12 print:!transform-none"
+      >
         <SectionReveal delay="0ms">
           <span
             className="monogram h-14 w-14 text-xl"
@@ -89,7 +118,7 @@ export default function HeroSection() {
         </SectionReveal>
 
         <SectionReveal delay="360ms" className="w-full">
-          <DecoDivider tone="dark" center="rings" className="mx-auto my-6 w-64 max-w-full" />
+          <DecoDivider tone="dark" center="rings" className="mx-auto my-6 w-64 max-w-full [@media(max-height:820px)]:my-4" />
           <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-4">
             {CELEBRATIONS.map((c, i) => (
               <div key={c.date} className={i === 1 ? "col-start-3" : ""}>
@@ -126,24 +155,19 @@ export default function HeroSection() {
           </p>
         </SectionReveal>
 
-        <div className="no-print mt-8 w-full">
+        <div className="no-print mt-8 w-full [@media(max-height:820px)]:mt-5">
           <Countdown />
         </div>
 
         <SectionReveal delay="560ms" className="no-print">
           <button
             type="button"
-            onClick={() => {
-              document.getElementById("programme")?.scrollIntoView({
-                behavior: "smooth",
-                block: "start",
-              });
-            }}
-            aria-label="Découvrir le programme"
-            className="group mt-8 inline-flex flex-col items-center gap-2 focus-visible:outline-none"
+            onClick={() => navigate("/histoire")}
+            aria-label="Découvrir notre histoire"
+            className="group mt-8 [@media(max-height:820px)]:mt-5 inline-flex flex-col items-center gap-2 focus-visible:outline-none"
           >
             <span className="eyebrow text-[0.6rem]" style={{ color: "hsl(var(--bleu-ciel) / 0.7)" }}>
-              Le programme
+              Notre histoire
             </span>
             <span
               className="inline-flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-300 group-hover:translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-[hsl(var(--bleu-5))] group-active:scale-95"
