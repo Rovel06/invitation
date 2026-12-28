@@ -3,6 +3,9 @@ import { Helmet } from "react-helmet-async";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Ban,
+  History,
+  RotateCcw,
   CheckCircle2,
   Clock,
   Download,
@@ -34,8 +37,8 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WeddingRings } from "@/components/wedding/Ornaments";
 import { COUPLE, RELATIONSHIPS, STATUSES, THEME } from "@/components/wedding/eventData";
-import { checkEmailSetup, deleteRsvp, isAdmin, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
-import type { EmailStatus, RsvpResponse } from "@/types/types";
+import { checkEmailSetup, deleteRsvp, isAdmin, listRsvpHistory, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
+import type { EmailStatus, RsvpHistoryEntry, RsvpResponse } from "@/types/types";
 
 const B1 = "hsl(var(--bleu-1))";
 const B2 = "hsl(var(--bleu-2))";
@@ -73,14 +76,105 @@ function EmailBadge({ status }: { status: EmailStatus }) {
   );
 }
 
-function PresenceBadge({ attending }: { attending: boolean }) {
+/** État d'une inscription : réservation confirmée, absence déclarée ou réservation annulée */
+type RowState = "confirmee" | "absent" | "annulee";
+const rowState = (r: Pick<RsvpResponse, "attending" | "reservation_status">): RowState =>
+  r.reservation_status === "annulee" ? "annulee" : r.attending ? "confirmee" : "absent";
+const STATE_LABEL: Record<RowState, string> = { confirmee: "Confirmée", absent: "Absent", annulee: "Annulée" };
+
+function PresenceBadge({ row }: { row: Pick<RsvpResponse, "attending" | "reservation_status"> }) {
+  const state = rowState(row);
+  const style =
+    state === "confirmee"
+      ? { background: NIGHT, color: "#fff" }
+      : state === "annulee"
+        ? { background: "hsl(0 80% 95%)", color: "hsl(0 65% 40%)" }
+        : { background: "hsl(var(--bleu-ciel))", color: B1 };
   return (
-    <span
-      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold"
-      style={attending ? { background: NIGHT, color: "#fff" } : { background: "hsl(var(--bleu-ciel))", color: B1 }}
-    >
-      {attending ? "Présent" : "Absent"}
+    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" style={style}>
+      {state === "annulee" && <Ban className="h-3.5 w-3.5" aria-hidden="true" />}
+      {STATE_LABEL[state]}
     </span>
+  );
+}
+
+const HISTORY_ACTION: Record<RsvpHistoryEntry["action"], string> = {
+  modification: "Modification",
+  annulation: "Annulation",
+  reactivation: "Réactivation",
+};
+const HISTORY_FIELDS: [keyof RsvpHistoryEntry["previous"], string][] = [
+  ["status", "Statut"],
+  ["guest_name", "Nom"],
+  ["email", "E-mail"],
+  ["phone_number", "Téléphone"],
+  ["attending", "Présence"],
+  ["guest_count", "Participants"],
+  ["relationship", "Relation"],
+  ["drink_preference", "Boisson"],
+  ["message", "Message"],
+];
+
+/** Historique d'une inscription : chaque ligne montre les informations d'avant le changement */
+function HistoryPanel({ rsvpId, refreshKey }: { rsvpId: string; refreshKey: string }) {
+  const [entries, setEntries] = useState<RsvpHistoryEntry[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    listRsvpHistory(rsvpId)
+      .then((list) => alive && setEntries(list))
+      .catch((err) => alive && setError(err instanceof Error ? err.message : "Lecture impossible."));
+    return () => {
+      alive = false;
+    };
+  }, [rsvpId, refreshKey]);
+
+  const show = (key: keyof RsvpHistoryEntry["previous"], v: unknown) =>
+    key === "attending" ? (v ? "Présent" : "Absent") : v === null || v === undefined || v === "" ? "-" : String(v);
+
+  return (
+    <section className="rounded-2xl p-4" style={{ border: "1px solid hsl(var(--filet))" }} aria-label="Historique de l'inscription">
+      <h3 className="flex items-center gap-2 text-sm font-semibold" style={{ color: B1 }}>
+        <History className="h-4 w-4" aria-hidden="true" /> Historique
+      </h3>
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-red-700">
+          Historique indisponible : {error}
+        </p>
+      ) : entries === null ? (
+        <p className="mt-2 text-xs" style={{ color: B2 }}>
+          Chargement…
+        </p>
+      ) : entries.length === 0 ? (
+        <p className="mt-2 text-xs" style={{ color: B2 }}>
+          Aucune modification ni annulation depuis l'inscription.
+        </p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {entries.map((h) => (
+            <li key={h.id} className="rounded-xl px-3 py-2 text-xs" style={{ background: "hsl(var(--bleu-brume))", color: B1 }}>
+              <details>
+                <summary className="cursor-pointer font-semibold">
+                  {HISTORY_ACTION[h.action]} par {h.actor === "admin" ? "l'administration" : "l'invité"} · {fmtDate(h.created_at)}
+                </summary>
+                <p className="mt-2" style={{ color: B2 }}>
+                  Informations avant ce changement :
+                </p>
+                <dl className="mt-1 grid grid-cols-[7rem_1fr] gap-x-2 gap-y-0.5">
+                  {HISTORY_FIELDS.map(([key, label]) => (
+                    <div key={key} className="contents">
+                      <dt style={{ color: B2 }}>{label}</dt>
+                      <dd className="break-words">{show(key, h.previous[key])}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -203,6 +297,27 @@ function Detail({
   const [saving, setSaving] = useState(false);
   const value = { ...row, ...form };
   const dirty = Object.keys(form).length > 0;
+  const cancelled = row.reservation_status === "annulee";
+  const [toggling, setToggling] = useState(false);
+
+  /** Annulation ou réactivation par l'administration (la ligne est conservée) */
+  async function toggleReservation() {
+    setToggling(true);
+    try {
+      const savedRow = await updateRsvp(
+        row.id,
+        cancelled
+          ? { reservation_status: "confirmee", cancelled_at: null, ticket_status: "genere" }
+          : { reservation_status: "annulee", cancelled_at: new Date().toISOString(), ticket_status: "invalide" },
+      );
+      toast.success(cancelled ? "Réservation réactivée." : "Réservation annulée (inscription conservée).");
+      onSaved(savedRow);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de la mise à jour.");
+    } finally {
+      setToggling(false);
+    }
+  }
   const set = <K extends keyof RsvpPatch>(key: K, v: RsvpPatch[K]) => setForm((f) => ({ ...f, [key]: v }));
 
   async function save(e: React.FormEvent) {
@@ -237,6 +352,28 @@ function Detail({
           </DialogDescription>
         </DialogHeader>
 
+        {/* État de la réservation */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
+          style={cancelled ? { background: "hsl(0 80% 97%)", border: "1px solid hsl(0 70% 88%)" } : { border: "1px solid hsl(var(--filet))" }}
+        >
+          <div className="flex flex-wrap items-center gap-2 text-sm" style={{ color: B1 }}>
+            <span className="font-semibold">Réservation</span>
+            <PresenceBadge row={row} />
+            {cancelled && <span className="text-xs">annulée le {fmtDate(row.cancelled_at)}</span>}
+          </div>
+          <button type="button" onClick={toggleReservation} disabled={toggling || dirty} className={GHOST_BTN}>
+            {toggling ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : cancelled ? (
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Ban className="h-4 w-4" aria-hidden="true" />
+            )}
+            {cancelled ? "Réactiver la réservation" : "Annuler la réservation"}
+          </button>
+        </div>
+
         {/* Billet et e-mail */}
         <div className="rounded-2xl p-4" style={{ background: "hsl(var(--bleu-brume))", border: "1px solid hsl(var(--filet))" }}>
           <div className="flex flex-wrap items-center gap-2">
@@ -244,7 +381,7 @@ function Detail({
               Billet
             </span>
             <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold" style={{ color: B1 }}>
-              {row.attending ? `Généré le ${fmtDate(row.ticket_generated_at)}` : "Sans billet (absent)"}
+              {cancelled ? "Invalidé (réservation annulée)" : row.attending ? `Généré le ${fmtDate(row.ticket_generated_at)}` : "Sans billet (absent)"}
             </span>
             <span className="text-sm font-semibold" style={{ color: B1 }}>
               · E-mail
@@ -261,11 +398,11 @@ function Detail({
             </p>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => onResend(row)} disabled={resending || dirty} className={NIGHT_BTN} style={{ background: NIGHT }}>
+            <button type="button" onClick={() => onResend(row)} disabled={resending || dirty || cancelled} className={NIGHT_BTN} style={{ background: NIGHT }}>
               {resending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
               {row.attending ? "Renvoyer le billet" : "Renvoyer l'e-mail"}
             </button>
-            {row.attending && (
+            {row.attending && !cancelled && (
               <a href={`/billet/${row.ticket_token}`} target="_blank" rel="noreferrer" className={GHOST_BTN}>
                 <ExternalLink className="h-4 w-4" aria-hidden="true" /> Voir le billet
               </a>
@@ -276,7 +413,14 @@ function Detail({
               Enregistrez vos modifications avant de renvoyer le billet.
             </p>
           )}
+          {cancelled && (
+            <p className="mt-2 text-xs" style={{ color: B2 }}>
+              Aucun billet n'est envoyé tant que la réservation est annulée.
+            </p>
+          )}
         </div>
+
+        <HistoryPanel rsvpId={row.id} refreshKey={row.updated_at} />
 
         <form onSubmit={save} noValidate className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -395,7 +539,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
-  const [presence, setPresence] = useState<"all" | "yes" | "no">("all");
+  const [presence, setPresence] = useState<"all" | RowState>("all");
   const [relation, setRelation] = useState("all");
   const [mail, setMail] = useState<"all" | EmailStatus>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -433,11 +577,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   }, [load]);
 
   const stats = useMemo(() => {
-    const present = rows.filter((r) => r.attending);
+    // Une réservation annulée libère ses places : elle ne compte ni comme présente ni dans le total des personnes
+    const present = rows.filter((r) => rowState(r) === "confirmee");
     return {
       total: rows.length,
       present: present.length,
-      absent: rows.length - present.length,
+      absent: rows.filter((r) => rowState(r) === "absent").length,
+      cancelled: rows.filter((r) => rowState(r) === "annulee").length,
       guests: present.reduce((sum, r) => sum + r.guest_count, 0),
       sent: rows.filter((r) => r.email_status === "envoye").length,
       failed: rows.filter((r) => r.email_status === "echec").length,
@@ -449,7 +595,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
       if (q && !`${r.guest_name} ${r.email ?? ""} ${r.phone_number ?? ""}`.toLowerCase().includes(q)) return false;
-      if (presence !== "all" && r.attending !== (presence === "yes")) return false;
+      if (presence !== "all" && rowState(r) !== presence) return false;
       if (relation !== "all" && r.relationship !== relation) return false;
       if (mail !== "all" && r.email_status !== mail) return false;
       return true;
@@ -484,10 +630,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   }
 
   function exportCsv() {
-    const head = ["Statut", "Nom", "E-mail", "Téléphone", "Présence", "Participants", "Relation", "Boisson", "Message", "E-mail billet", "Inscrit le", "Modifié le"];
+    const head = ["Statut", "Nom", "E-mail", "Téléphone", "Réservation", "Participants", "Relation", "Boisson", "Message", "E-mail billet", "Inscrit le", "Modifié le", "Annulée le"];
     const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = filtered.map((r) =>
-      [r.status, r.guest_name, r.email, r.phone_number, r.attending ? "Présent" : "Absent", r.attending ? r.guest_count : 0, r.relationship, r.drink_preference, r.message, EMAIL_LABEL[r.email_status], fmtDate(r.created_at), fmtDate(r.updated_at)]
+      [r.status, r.guest_name, r.email, r.phone_number, STATE_LABEL[rowState(r)], rowState(r) === "confirmee" ? r.guest_count : 0, r.relationship, r.drink_preference, r.message, EMAIL_LABEL[r.email_status], fmtDate(r.created_at), fmtDate(r.updated_at), r.cancelled_at ? fmtDate(r.cancelled_at) : ""]
         .map(cell)
         .join(";"),
     );
@@ -502,8 +648,9 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
 
   const cards = [
     { label: "Réponses reçues", value: stats.total, icon: Mail },
-    { label: "Présents", value: stats.present, icon: UserCheck },
+    { label: "Réservations confirmées", value: stats.present, icon: UserCheck },
     { label: "Absents", value: stats.absent, icon: UserX },
+    { label: "Réservations annulées", value: stats.cancelled, icon: Ban },
     { label: "Participants attendus", value: stats.guests, icon: Users },
     { label: "E-mails envoyés", value: stats.sent, icon: CheckCircle2 },
     { label: "Envois en échec", value: stats.failed, icon: AlertTriangle, alert: stats.failed > 0 },
@@ -543,7 +690,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
 
       <main className="mx-auto max-w-7xl px-4 sm:px-8">
         {/* Statistiques */}
-        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
           {cards.map(({ label, value, icon: Icon, alert }) => (
             <li key={label} className="paper-card p-4">
               <Icon className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" style={{ color: alert ? "hsl(0 65% 45%)" : B2 }} />
@@ -570,10 +717,11 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <select aria-label="Filtrer par présence" className="field md:w-40" value={presence} onChange={(e) => setPresence(e.target.value as typeof presence)}>
-            <option value="all">Toutes présences</option>
-            <option value="yes">Présents</option>
-            <option value="no">Absents</option>
+          <select aria-label="Filtrer par état de la réservation" className="field md:w-44" value={presence} onChange={(e) => setPresence(e.target.value as typeof presence)}>
+            <option value="all">Tous les états</option>
+            <option value="confirmee">Confirmées</option>
+            <option value="absent">Absents</option>
+            <option value="annulee">Annulées</option>
           </select>
           <select aria-label="Filtrer par relation" className="field md:w-52" value={relation} onChange={(e) => setRelation(e.target.value)}>
             <option value="all">Toutes relations</option>
@@ -618,7 +766,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                   <tr className="text-xs uppercase tracking-wider" style={{ color: B2, background: "hsl(var(--bleu-ciel) / 0.6)" }}>
                     <th className="px-4 py-3 font-semibold">Invité</th>
                     <th className="px-4 py-3 font-semibold">Téléphone</th>
-                    <th className="px-4 py-3 font-semibold">Présence</th>
+                    <th className="px-4 py-3 font-semibold">Réservation</th>
                     <th className="px-4 py-3 text-center font-semibold">Pers.</th>
                     <th className="px-4 py-3 font-semibold">Relation</th>
                     <th className="px-4 py-3 font-semibold">E-mail billet</th>
@@ -639,9 +787,14 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">{r.phone_number ?? "-"}</td>
                       <td className="px-4 py-3">
-                        <PresenceBadge attending={r.attending} />
+                        <PresenceBadge row={r} />
+                        {r.cancelled_at && rowState(r) === "annulee" && (
+                          <span className="mt-1 block whitespace-nowrap text-[0.7rem]" style={{ color: B2 }}>
+                            le {fmtDate(r.cancelled_at)}
+                          </span>
+                        )}
                       </td>
-                      <td className="px-4 py-3 text-center">{r.attending ? r.guest_count : "-"}</td>
+                      <td className="px-4 py-3 text-center">{rowState(r) === "confirmee" ? r.guest_count : "-"}</td>
                       <td className="px-4 py-3">{r.relationship ?? "-"}</td>
                       <td className="px-4 py-3">
                         <EmailBadge status={r.email_status} />
@@ -682,14 +835,15 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                         {r.phone_number ?? "-"}
                       </p>
                     </div>
-                    <PresenceBadge attending={r.attending} />
+                    <PresenceBadge row={r} />
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" style={{ color: B1 }}>
-                    {r.attending && (
+                    {rowState(r) === "confirmee" && (
                       <span className="rounded-full px-2.5 py-1 font-semibold" style={{ background: "hsl(var(--bleu-ciel))" }}>
                         {r.guest_count} pers.
                       </span>
                     )}
+                    {rowState(r) === "annulee" && r.cancelled_at && <span>annulée le {fmtDate(r.cancelled_at)}</span>}
                     <EmailBadge status={r.email_status} />
                     <span>{fmtDate(r.created_at)}</span>
                   </div>

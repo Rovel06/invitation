@@ -1,19 +1,21 @@
 import { supabase } from "@/db/supabase";
-import type { RsvpFormData, RsvpResponse, TicketData } from "@/types/types";
+import type { GuestRsvp, RsvpFormData, RsvpHistoryEntry, RsvpResponse, TicketData } from "@/types/types";
 
 /* ------------------------------------------------------------------ */
 /* Public : formulaire RSVP et billet                                  */
 /* ------------------------------------------------------------------ */
 
 export type SubmitResult =
-  | { result: "created" | "updated"; token: string; attending: boolean }
+  | { result: "created" | "updated" | "reactivated" | "unchanged"; token: string; attending: boolean }
   | { result: "exists" }
   | { result: "error"; error: string };
 
 /**
  * Enregistre une réponse via la fonction serveur submit_rsvp (validation
  * côté base, e-mail unique). Avec `update = false`, une adresse déjà connue
- * renvoie { result: "exists" } sans rien modifier.
+ * renvoie { result: "exists" } sans rien modifier. Avec `update = true`, la
+ * ligne existante est mise à jour ("updated"), réactivée si elle était annulée
+ * ("reactivated"), ou laissée telle quelle si rien n'a changé ("unchanged").
  */
 export async function submitRsvp(data: RsvpFormData, update = false): Promise<SubmitResult> {
   try {
@@ -31,6 +33,29 @@ export async function submitRsvp(data: RsvpFormData, update = false): Promise<Su
     });
     if (error) return { result: "error", error: error.message };
     return res as SubmitResult;
+  } catch (err) {
+    return { result: "error", error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Retrouve l'inscription liée à une adresse e-mail. `null` si l'adresse est inconnue. */
+export async function findRsvp(email: string): Promise<GuestRsvp | null> {
+  const { data, error } = await supabase.rpc("find_rsvp", { p_email: email.trim().toLowerCase() });
+  if (error) throw new Error(error.message);
+  return (data as GuestRsvp | null) ?? null;
+}
+
+export type CancelResult =
+  | { result: "cancelled" | "already"; cancelled_at: string }
+  | { result: "not_found" }
+  | { result: "error"; error: string };
+
+/** Annulation logique d'une réservation par l'invité (rien n'est supprimé). */
+export async function cancelRsvp(email: string, token: string): Promise<CancelResult> {
+  try {
+    const { data, error } = await supabase.rpc("cancel_rsvp", { p_email: email.trim().toLowerCase(), p_token: token });
+    if (error) return { result: "error", error: error.message };
+    return data as CancelResult;
   } catch (err) {
     return { result: "error", error: err instanceof Error ? err.message : String(err) };
   }
@@ -73,6 +98,18 @@ export async function listRsvps(): Promise<RsvpResponse[]> {
   return (data ?? []) as RsvpResponse[];
 }
 
+/** Historique d'une inscription, du plus récent au plus ancien. */
+export async function listRsvpHistory(rsvpId: string): Promise<RsvpHistoryEntry[]> {
+  const { data, error } = await supabase
+    .from("rsvp_history")
+    .select("*")
+    .eq("rsvp_id", rsvpId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as RsvpHistoryEntry[];
+}
+
 export type RsvpPatch = Partial<
   Pick<
     RsvpResponse,
@@ -86,6 +123,9 @@ export type RsvpPatch = Partial<
     | "guest_count"
     | "message"
     | "admin_notes"
+    | "reservation_status"
+    | "cancelled_at"
+    | "ticket_status"
   >
 >;
 

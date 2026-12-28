@@ -61,6 +61,7 @@ type Row = {
   email_status: string;
   email_attempts: number;
   email_last_attempt_at: string | null;
+  reservation_status?: string | null;
 };
 
 const json = (body: unknown, status = 200) =>
@@ -197,7 +198,7 @@ Deno.serve(async (req) => {
 
   const db = createClient(url, serviceKey, { auth: { persistSession: false } });
   const columns =
-    "id,status,guest_name,email,attending,guest_count,ticket_token,email_status,email_attempts,email_last_attempt_at";
+    "id,status,guest_name,email,attending,guest_count,ticket_token,email_status,email_attempts,email_last_attempt_at,reservation_status";
   let row: Row | null = null;
   let fromAdmin = false;
 
@@ -270,6 +271,10 @@ Deno.serve(async (req) => {
 
   if (!row) return json({ error: "Inscription introuvable" }, 404);
   if (!row.email) return json({ error: "Aucune adresse e-mail pour cette inscription" }, 422);
+  // Réservation annulée : aucun billet ne part tant qu'elle n'est pas réactivée
+  if (row.reservation_status === "annulee") {
+    return json({ status: row.email_status, skipped: "annulée", error: "Réservation annulée : aucun billet n'est envoyé tant qu'elle n'est pas réactivée" }, 409);
+  }
 
   // Protection anti-abus pour les appels publics
   if (!fromAdmin) {

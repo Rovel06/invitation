@@ -104,6 +104,16 @@ export default function TicketPage() {
   }
 
   const { ticket } = state;
+  if (ticket.reservation_status === "annulee") {
+    return (
+      <Shell>
+        <Notice
+          title="Réservation annulée"
+          text="Cette réservation a été annulée : ce billet n'est plus valable. Si vos plans ont changé, vous pouvez la réactiver depuis l'invitation, rubrique Réponse, avec votre adresse e-mail."
+        />
+      </Shell>
+    );
+  }
   if (!ticket.attending || ticket.ticket_status !== "genere") {
     return (
       <Shell>

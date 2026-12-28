@@ -257,6 +257,27 @@
     border-color: hsl(var(--bleu-2));
     box-shadow: 0 0 0 3px hsl(var(--bleu-2) / 0.15);
   }
+  /* Lecture seule (inscription retrouvée) : lisible, mais visiblement verrouillé */
+  .field:disabled {
+    background-color: hsl(var(--bleu-brume));
+    border-color: hsl(var(--filet));
+    color: hsl(var(--bleu-1));
+    -webkit-text-fill-color: hsl(var(--bleu-1));
+    opacity: 1;
+    cursor: default;
+  }
+  input:disabled + .choice-chip {
+    cursor: default;
+  }
+  input:disabled:not(:checked) + .choice-chip {
+    opacity: 0.5;
+  }
+  input:disabled + .choice-chip:hover {
+    border-color: hsl(var(--input));
+  }
+  input:disabled:checked + .choice-chip:hover {
+    border-color: hsl(var(--bleu-1));
+  }
   textarea.field {
     height: auto;
     padding-top: 0.75rem;
