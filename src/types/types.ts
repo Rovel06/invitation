@@ -125,3 +125,38 @@ export interface ProgramEvent {
   description: string;
   icon: string;
 }
+
+/* ------------------------------------------------------------------ */
+/* Plan de salle                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface SeatingTable {
+  id: string;
+  name: string;
+  capacity: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Un siège attribué : la paire (table, siège) est unique dans la base */
+export interface SeatingAssignment {
+  id: string;
+  table_id: string;
+  seat_number: number;
+  rsvp_id: string;
+  created_at: string;
+}
+
+export interface SeatingHistoryEntry {
+  id: string;
+  rsvp_id: string | null;
+  guest_name: string;
+  action: "attribution" | "deplacement" | "retrait" | "liberation";
+  reason: string | null;
+  from_table: string | null;
+  from_seats: number[] | null;
+  to_table: string | null;
+  to_seats: number[] | null;
+  actor: "admin" | "systeme";
+  created_at: string;
+}

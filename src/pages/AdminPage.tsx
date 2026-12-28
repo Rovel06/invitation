@@ -3,6 +3,7 @@ import { Helmet } from "react-helmet-async";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Armchair,
   Ban,
   History,
   RotateCcw,
@@ -35,6 +36,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import SeatingPlan from "@/components/admin/SeatingPlan";
 import { WeddingRings } from "@/components/wedding/Ornaments";
 import { CAPACITY, COUPLE, RELATIONSHIPS, STATUSES, seatsFor, THEME } from "@/components/wedding/eventData";
 import { checkEmailSetup, deleteRsvp, isAdmin, listRsvpHistory, listRsvpNotifications, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
@@ -658,6 +660,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [deleting, setDeleting] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [checkingMail, setCheckingMail] = useState(false);
+  // Onglet affiché : les réservations (écran d'origine) ou le plan de salle
+  const [view, setView] = useState<"rsvp" | "plan">("rsvp");
 
   async function checkMail() {
     setCheckingMail(true);
@@ -810,6 +814,31 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-8">
+        <div className="mt-5 inline-flex max-w-full gap-1 rounded-full p-1" style={{ background: "hsl(var(--bleu-ciel))" }} role="tablist" aria-label="Rubriques de l'administration">
+          {(
+            [
+              ["rsvp", "Réservations", Users],
+              ["plan", "Plan de salle", Armchair],
+            ] as const
+          ).map(([value, label, Icon]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={view === value}
+              onClick={() => setView(value)}
+              className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition"
+              style={view === value ? { background: NIGHT, color: "#fff" } : { color: B1 }}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
+
+        {view === "plan" && <SeatingPlan rows={rows} onRefreshRsvps={() => void load(true)} />}
+
+        {view === "rsvp" && (
+          <>
         <CapacityPanel confirmed={stats.guests} freed={stats.freed} reservations={stats.total} />
 
         {/* Statistiques */}
@@ -985,6 +1014,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                 </li>
               ))}
             </ul>
+          </>
+        )}
           </>
         )}
       </main>

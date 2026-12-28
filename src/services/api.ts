@@ -1,5 +1,15 @@
 import { supabase } from "@/db/supabase";
-import type { GuestRsvp, RsvpFormData, RsvpHistoryEntry, RsvpNotification, RsvpResponse, TicketData } from "@/types/types";
+import type {
+  GuestRsvp,
+  RsvpFormData,
+  RsvpHistoryEntry,
+  RsvpNotification,
+  RsvpResponse,
+  SeatingAssignment,
+  SeatingHistoryEntry,
+  SeatingTable,
+  TicketData,
+} from "@/types/types";
 
 /* ------------------------------------------------------------------ */
 /* Public : formulaire RSVP et billet                                  */
@@ -212,4 +222,85 @@ export async function resendTicket(id: string): Promise<{ ok: boolean; error?: s
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Plan de salle (administration)                                      */
+/* Lecture protégée par RLS ; toute écriture passe par les fonctions   */
+/* seating_* de la base, qui contrôlent les droits et l'unicité.       */
+/* ------------------------------------------------------------------ */
+
+export const SEATING_NOT_INSTALLED =
+  "Le plan de salle n'est pas encore installé dans la base : exécutez le fichier supabase/migrations/00009_seating_plan.sql dans l'éditeur SQL de Supabase.";
+
+function seatingError(error: { message: string; code?: string }): Error {
+  const missing =
+    error.code === "PGRST205" ||
+    error.code === "PGRST202" ||
+    error.code === "42P01" ||
+    /could not find the (table|function)|does not exist|schema cache/i.test(error.message);
+  return new Error(missing ? SEATING_NOT_INSTALLED : error.message);
+}
+
+export async function listSeatingTables(): Promise<SeatingTable[]> {
+  const { data, error } = await supabase.from("seating_tables").select("*").order("created_at", { ascending: true });
+  if (error) throw seatingError(error);
+  return (data ?? []) as SeatingTable[];
+}
+
+export async function listSeatingAssignments(): Promise<SeatingAssignment[]> {
+  const { data, error } = await supabase.from("seating_assignments").select("*").limit(1000);
+  if (error) throw seatingError(error);
+  return (data ?? []) as SeatingAssignment[];
+}
+
+export async function listSeatingHistory(limit = 80): Promise<SeatingHistoryEntry[]> {
+  const { data, error } = await supabase
+    .from("seating_history")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw seatingError(error);
+  return (data ?? []) as SeatingHistoryEntry[];
+}
+
+/** Crée une table (id = null) ou modifie son nom et sa capacité. */
+export async function saveSeatingTable(id: string | null, name: string, capacity: number): Promise<SeatingTable> {
+  const { data, error } = await supabase.rpc("seating_save_table", { p_id: id, p_name: name, p_capacity: capacity });
+  if (error) throw seatingError(error);
+  return data as SeatingTable;
+}
+
+/** release = true : retire d'abord les invités placés à cette table, puis la supprime. */
+export async function deleteSeatingTable(id: string, release: boolean): Promise<void> {
+  const { error } = await supabase.rpc("seating_delete_table", { p_id: id, p_release: release });
+  if (error) throw seatingError(error);
+}
+
+/** Attribue ou déplace un invité : un siège, ou deux à la même table pour « M. & Mme ». */
+export async function assignSeats(rsvpId: string, tableId: string, seats: number[]): Promise<"assigned" | "moved" | "unchanged"> {
+  const { data, error } = await supabase.rpc("seating_assign", { p_rsvp_id: rsvpId, p_table_id: tableId, p_seats: seats });
+  if (error) throw seatingError(error);
+  return (data as { result: "assigned" | "moved" | "unchanged" }).result;
+}
+
+export async function unassignSeats(rsvpId: string): Promise<void> {
+  const { error } = await supabase.rpc("seating_unassign", { p_rsvp_id: rsvpId });
+  if (error) throw seatingError(error);
+}
+
+/**
+ * Prévient à chaque changement du plan de salle fait ailleurs (autre administrateur,
+ * annulation d'un invité...). Renvoie la fonction de désabonnement.
+ */
+export function subscribeSeating(onChange: () => void): () => void {
+  if (typeof supabase.channel !== "function") return () => undefined;
+  const channel = supabase
+    .channel("plan-de-salle")
+    .on("postgres_changes", { event: "*", schema: "public", table: "seating_assignments" }, onChange)
+    .on("postgres_changes", { event: "*", schema: "public", table: "seating_tables" }, onChange)
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(channel);
+  };
 }
