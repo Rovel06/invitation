@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { CalendarDays, Download, Loader2, MapPin, Users } from "lucide-react";
+import { Armchair, CalendarDays, Download, Loader2, MapPin, Users } from "lucide-react";
 import QRCodeDataUrl from "@/components/ui/qrcodedataurl";
 import DecoDivider from "@/components/wedding/DecoDivider";
 import { Heart, WeddingRings } from "@/components/wedding/Ornaments";
@@ -125,6 +125,19 @@ export default function TicketPage() {
     );
   }
 
+  // Le billet n'existe qu'une fois la table et les sièges attribués par les mariés
+  if (!ticket.placement) {
+    return (
+      <Shell>
+        <Notice
+          title="Votre billet est en préparation"
+          text="Votre réponse est bien enregistrée. Nous attribuons les places avec soin : dès que votre table et votre siège seront choisis, votre billet d'invitation vous sera envoyé par e-mail et s'affichera ici."
+        />
+      </Shell>
+    );
+  }
+  const { placement } = ticket;
+
   const fullName = `${ticket.status ? `${ticket.status} ` : ""}${ticket.guest_name}`;
   const ticketUrl = typeof window !== "undefined" ? window.location.href.split("#")[0] : "";
 
@@ -168,6 +181,20 @@ export default function TicketPage() {
             <Users className="h-4 w-4" aria-hidden="true" style={{ color: B2 }} />
             {ticket.guest_count} {ticket.guest_count > 1 ? "personnes" : "personne"}
           </p>
+          {/* Placement : table et siège(s) */}
+          <div
+            className="mx-auto mt-4 max-w-xs rounded-2xl px-5 py-4 text-white print:mt-3 print:py-3"
+            style={{ background: "hsl(var(--bleu-nuit))" }}
+            data-testid="ticket-placement"
+          >
+            <p className="eyebrow flex items-center justify-center gap-1.5 text-[0.55rem]" style={{ color: "hsl(var(--bleu-5))" }}>
+              <Armchair className="h-3.5 w-3.5" aria-hidden="true" /> Votre place
+            </p>
+            <p className="mt-1.5 break-words font-display text-2xl italic leading-tight">{placement.table}</p>
+            <p className="mt-1 text-sm font-semibold" style={{ color: "#E9C25A" }}>
+              {placement.seats.length > 1 ? `Sièges ${placement.seats.join(" et ")}` : `Siège ${placement.seats[0]}`}
+            </p>
+          </div>
           <DecoDivider className="mx-auto mt-6 w-56 print:mt-3" />
         </section>
 

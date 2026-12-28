@@ -9,6 +9,7 @@ import type {
   SeatingHistoryEntry,
   SeatingTable,
   TicketData,
+  TicketNotification,
 } from "@/types/types";
 
 /* ------------------------------------------------------------------ */
@@ -124,7 +125,7 @@ export async function listRsvpHistory(rsvpId: string): Promise<RsvpHistoryEntry[
 export async function listRsvpNotifications(rsvpId: string): Promise<RsvpNotification[]> {
   const { data, error } = await supabase
     .from("rsvp_notifications")
-    .select("id,rsvp_id,event,audience,recipient,subject,status,error,attempts,created_at,sent_at")
+    .select("id,rsvp_id,event,audience,recipient,subject,status,error,attempts,created_at,sent_at,placement:details->placement")
     .eq("rsvp_id", rsvpId)
     .order("created_at", { ascending: false })
     .limit(100);
@@ -229,6 +230,45 @@ export async function resendTicket(id: string): Promise<{ ok: boolean; error?: s
 /* Lecture protégée par RLS ; toute écriture passe par les fonctions   */
 /* seating_* de la base, qui contrôlent les droits et l'unicité.       */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Envoi automatique du billet juste après l'attribution des sièges. N'envoie que ce
+ * qui est en attente : un clic répété ou un appel simultané n'envoie rien de plus.
+ * ticket : "envoye", "echec", ou null s'il n'y avait aucun billet à envoyer.
+ */
+export async function sendPlacementTicket(id: string): Promise<{ ticket: "envoye" | "echec" | null; error?: string }> {
+  try {
+    const { data, error } = await supabase.functions.invoke("send-ticket", { body: { id, auto: true } });
+    if (error) {
+      let payload: { ticket?: "envoye" | "echec" | null; error?: string } | null = null;
+      try {
+        const ctx = (error as { context?: Response }).context;
+        payload = ctx ? await ctx.json() : null;
+      } catch {
+        /* réponse non JSON */
+      }
+      // l'échec ne concerne le billet que si la fonction le dit (ou si elle est injoignable)
+      if (payload && payload.ticket !== "echec") return { ticket: payload.ticket ?? null, error: payload.error };
+      return { ticket: "echec", error: payload?.error ?? error.message };
+    }
+    return { ticket: data?.ticket ?? null, error: data?.error };
+  } catch (err) {
+    return { ticket: "echec", error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** E-mails de billet adressés aux invités (administration) : sert à suivre l'étape de chaque billet */
+export async function listTicketNotifications(): Promise<TicketNotification[]> {
+  const { data, error } = await supabase
+    .from("rsvp_notifications")
+    .select("id,rsvp_id,event,status,error,created_at,sent_at,placement:details->placement")
+    .eq("audience", "invite")
+    .in("event", ["placement", "replacement", "renvoi"])
+    .order("created_at", { ascending: true })
+    .limit(5000);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as unknown as TicketNotification[];
+}
 
 export const SEATING_NOT_INSTALLED =
   "Le plan de salle n'est pas encore installé dans la base : exécutez le fichier supabase/migrations/00009_seating_plan.sql dans l'éditeur SQL de Supabase.";

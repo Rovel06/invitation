@@ -1,14 +1,22 @@
 // Supabase Edge Function : envoi de toutes les notifications RSVP par e-mail.
 //
-// La base crée les notifications (table rsvp_notifications) à chaque
-// inscription, modification, annulation ou réactivation faite par un invité.
-// Cette fonction les envoie une seule fois et consigne le résultat.
+// La base crée les notifications (table rsvp_notifications) :
+// - à chaque inscription, modification, annulation ou réactivation faite par un invité
+//   (à l'inscription, seuls les organisateurs sont prévenus) ;
+// - à chaque attribution ou changement de sièges par l'administration : c'est à ce
+//   moment que le billet, avec la table et les sièges, est envoyé à l'invité.
+// Cette fonction les envoie une seule fois et consigne le résultat. Le placement est
+// relu dans la base au moment de l'envoi : le billet correspond aux sièges réels.
 //
 // Appels acceptés (POST, JSON) :
 //   { token: "<ticket_token>" }  -> appelé par le site après une opération de l'invité :
 //                                   envoie les notifications en attente de cette inscription
+//   { id: "<rsvp id>", auto: true } -> administration, juste après l'attribution des sièges :
+//                                   envoie ce qui est en attente, sans jamais créer d'envoi
+//                                   (un clic répété n'envoie donc rien de plus)
 //   { id: "<rsvp id>" }          -> administration (JWT admin requis) : relance les envois
 //                                   en attente ou en échec, sinon renvoie le billet
+//                                   (possible seulement si les sièges sont attribués)
 //   { check: true }              -> diagnostic de la configuration (JWT admin requis)
 //
 // Secrets à définir (Edge Functions > Secrets) :
@@ -81,7 +89,11 @@ type Row = Guest & {
 };
 
 type Change = { label: string; before: string | null; after: string | null };
-type EventKind = "inscription" | "modification" | "annulation" | "reactivation" | "renvoi";
+type EventKind = "inscription" | "modification" | "annulation" | "reactivation" | "renvoi" | "placement" | "replacement";
+/** Événements dont l'e-mail à l'invité est le billet (table et sièges) */
+const TICKET_EVENTS: EventKind[] = ["inscription", "renvoi", "placement", "replacement"];
+/** Placement complet d'un invité : la table et son ou ses sièges */
+type Placement = { table: string; seats: number[] };
 
 type Notification = {
   id: string;
@@ -89,7 +101,7 @@ type Notification = {
   event: EventKind;
   audience: "invite" | "organisateur";
   recipient: string | null;
-  details: { guest?: Guest; changes?: Change[]; at?: string } | null;
+  details: { guest?: Guest; changes?: Change[]; at?: string; placement?: Placement } | null;
   status: string;
   attempts: number;
   created_at: string;
@@ -108,6 +120,9 @@ const reference = (token: string) => token.replace(/-/g, "").slice(0, 8).toUpper
 const fullName = (g: Guest) => `${g.status ? `${g.status} ` : ""}${g.guest_name}`;
 const seats = (g: Guest) => (g.attending && g.reservation_status !== "annulee" ? g.guest_count : 0);
 const places = (n: number) => `${n} place${n > 1 ? "s" : ""}`;
+const seatsNeeded = (g: Guest) => (g.status === "M. & Mme" ? 2 : 1);
+const seatsLabel = (p: Placement) => (p.seats.length > 1 ? `Sièges ${p.seats.join(" et ")}` : `Siège ${p.seats[0]}`);
+const placementLabel = (p: Placement) => `${p.table} · ${seatsLabel(p)}`;
 const dash = (v: string | null | undefined) => (v === null || v === undefined || v === "" ? "-" : v);
 
 /** Date et heure au Cameroun, en français */
@@ -201,7 +216,7 @@ function changesBlock(changes: Change[]) {
   return { html, text };
 }
 
-function ticketBlock(g: Guest, token: string, ticketUrl: string) {
+function ticketBlock(g: Guest, token: string, ticketUrl: string, placement: Placement) {
   const name = esc(fullName(g));
   const programme = EVENTS.map(
     (e) => `<tr>
@@ -216,6 +231,13 @@ function ticketBlock(g: Guest, token: string, ticketUrl: string) {
             <div style="font:600 10px/1 Arial,sans-serif;letter-spacing:3px;color:${B2};text-transform:uppercase">Billet d'invitation</div>
             <div style="font:italic 26px/1.3 Georgia,serif;color:${B1};margin-top:10px">${name}</div>
             <div style="font:13px/1.5 Arial,sans-serif;color:${B2};margin-top:6px">${places(g.guest_count)} · Réf. ${reference(token)}</div>
+            <table role="presentation" align="center" style="margin:16px auto 0;border-collapse:separate;background:${NAVY};border-radius:14px">
+              <tr><td style="padding:14px 26px;text-align:center">
+                <div style="font:600 10px/1 Arial,sans-serif;letter-spacing:3px;color:#A0CFED;text-transform:uppercase">Votre place</div>
+                <div style="font:italic 24px/1.3 Georgia,serif;color:#ffffff;margin-top:8px">${esc(placement.table)}</div>
+                <div style="font:600 15px/1.4 Arial,sans-serif;color:${GOLD};margin-top:4px">${esc(seatsLabel(placement))}</div>
+              </td></tr>
+            </table>
           </td></tr>
         </table>
       </td></tr>
@@ -229,7 +251,7 @@ function ticketBlock(g: Guest, token: string, ticketUrl: string) {
 const programmeText = () => EVENTS.map((e) => `- ${e.title} : ${e.when}, ${e.where}`).join("\n");
 
 /** E-mail destiné à l'invité */
-function guestMail(event: EventKind, g: Guest, changes: Change[], token: string, siteUrl: string): Mail {
+function guestMail(event: EventKind, g: Guest, changes: Change[], token: string, siteUrl: string, placement: Placement | null): Mail {
   const name = esc(fullName(g));
   const ticketUrl = `${siteUrl}/billet/${token}`;
   const rsvpUrl = `${siteUrl}/reponse`;
@@ -262,27 +284,41 @@ function guestMail(event: EventKind, g: Guest, changes: Change[], token: string,
     };
   }
 
+  // Confirmation sans billet : le billet n'est envoyé qu'avec la table et les sièges
+  if (event === "modification" || event === "reactivation" || !placement) {
+    const lead =
+      event === "reactivation"
+        ? "Quelle joie de vous compter de nouveau parmi nous ! Votre réservation est réactivée."
+        : "Vos modifications ont bien été enregistrées.";
+    const next = placement
+      ? `Votre place est réservée : ${esc(placementLabel(placement))}. Votre billet d'invitation reste disponible ci-dessous.`
+      : "Votre billet d'invitation, avec votre table et votre place, vous sera envoyé par e-mail dès que nous aurons attribué les sièges.";
+    return {
+      subject: event === "reactivation" ? `Votre réservation est réactivée - ${THEME}` : `Votre réponse a été mise à jour - ${THEME}`,
+      html: layout(`${intro(`<p style="margin:0 0 10px">Bonjour ${name},</p><p style="${P}">${lead}</p><p style="margin:0">${next}</p>`)}
+        ${ch.html}
+        ${placement ? `<tr><td style="padding:18px 28px 6px;text-align:center">${button(ticketUrl, "Voir mon billet")}</td></tr>` : ""}
+        ${signature}`),
+      text: `Bonjour ${fullName(g)},\n\n${lead}\n${placement ? `Votre place est réservée : ${placementLabel(placement)}. Votre billet : ${ticketUrl}` : "Votre billet d'invitation, avec votre table et votre place, vous sera envoyé par e-mail dès que nous aurons attribué les sièges."}\n\n${ch.text}Avec tout notre amour,\n${COUPLE}`,
+    };
+  }
+
+  // Billet : envoyé après l'attribution des sièges (ou après un changement de placement)
+  const couple = placement.seats.length > 1;
   const lead =
-    event === "modification"
-      ? "Vos modifications ont bien été enregistrées. Voici votre billet d'invitation mis à jour."
-      : event === "reactivation"
-        ? "Quelle joie de vous compter de nouveau parmi nous ! Votre réservation est réactivée : voici votre billet d'invitation."
-        : event === "renvoi"
-          ? "Voici de nouveau votre billet d'invitation personnel."
-          : "Merci d'avoir confirmé votre présence ! Voici votre billet d'invitation personnel.";
+    event === "replacement"
+      ? `Votre placement a été mis à jour. Voici votre billet d'invitation actualisé : merci de ne plus tenir compte du précédent.`
+      : event === "renvoi"
+        ? "Voici de nouveau votre billet d'invitation personnel."
+        : `C'est avec une immense joie que nous vous attendons pour célébrer notre union. ${couple ? "Vos places vous sont réservées" : "Votre place vous est réservée"} : voici votre billet d'invitation personnel.`;
   const subject =
-    event === "modification"
-      ? `Votre réponse a été mise à jour - ${THEME}`
-      : event === "reactivation"
-        ? `Votre réservation est réactivée - ${THEME}`
-        : `Votre billet d'invitation - ${COUPLE}`;
+    event === "replacement" ? `Votre billet d'invitation actualisé - ${COUPLE}` : `Votre billet d'invitation - ${COUPLE}`;
   return {
     subject,
-    html: layout(`${intro(`<p style="margin:0 0 10px">Bonjour ${name},</p><p style="margin:0">${lead}</p>`)}
-      ${ch.html}
-      ${ticketBlock(g, token, ticketUrl)}
+    html: layout(`${intro(`<p style="margin:0 0 10px">Bonjour ${name},</p><p style="${P}">${lead}</p><p style="margin:0">Entre amour et tradition, votre présence à nos côtés sera notre plus beau cadeau.</p>`)}
+      ${ticketBlock(g, token, ticketUrl, placement)}
       ${signature}`),
-    text: `Bonjour ${fullName(g)},\n\n${lead}\n\n${ch.text}Votre billet (${places(g.guest_count)}, réf. ${reference(token)}) :\n${ticketUrl}\n\n${programmeText()}\n\nAvec tout notre amour,\n${COUPLE}`,
+    text: `Bonjour ${fullName(g)},\n\n${lead}\n\nVotre place : ${placementLabel(placement)}\nVotre billet (${places(g.guest_count)}, réf. ${reference(token)}) :\n${ticketUrl}\n\n${programmeText()}\n\nAvec tout notre amour,\n${COUPLE}`,
   };
 }
 
@@ -294,6 +330,7 @@ function organizerMail(
   at: string | undefined,
   adminUrl: string,
   capacity: { confirmed: number; reservations: number } | null,
+  placement: Placement | null,
 ): Mail {
   const who = fullName(g);
   const title =
@@ -312,6 +349,18 @@ function organizerMail(
         : event === "reactivation"
           ? "Un invité vient de réactiver sa réservation."
           : "Un invité vient de répondre à l'invitation.";
+  // Réservation confirmée sans placement complet : les sièges restent à attribuer
+  const present = g.attending && g.reservation_status !== "annulee";
+  const awaiting = present && !placement;
+  const need = seatsNeeded(g);
+  const seating = !present
+    ? "Aucun siège à attribuer"
+    : placement
+      ? placementLabel(placement)
+      : `En attente d'attribution (${need} siège${need > 1 ? "s" : ""} à attribuer)`;
+  const pending = awaiting
+    ? "Cette réservation est en attente d'attribution de siège : le billet sera envoyé à l'invité dès que vous aurez attribué sa place dans le plan de salle."
+    : "";
   const participation =
     g.reservation_status === "annulee" ? "Réservation annulée" : g.attending ? "Présent(e)" : "Absent(e)";
   const rows: [string, string][] = [
@@ -319,7 +368,8 @@ function organizerMail(
     ["Adresse e-mail", dash(g.email)],
     ["Numéro de téléphone", dash(g.phone_number)],
     ["Statut de participation", participation],
-    ["Places réservées", String(seats(g))],
+    ["Places demandées", String(seats(g))],
+    ["Placement", seating],
     ["Relation avec le couple", dash(g.relationship)],
     ["Boisson souhaitée", dash(g.drink_preference)],
     ["Message aux mariés", dash(g.message)],
@@ -331,12 +381,12 @@ function organizerMail(
     : "";
   return {
     subject: `${title} - ${who}`,
-    html: layout(`${intro(`<p style="margin:0 0 6px;font:600 17px/1.4 Arial,sans-serif">${esc(title)}</p><p style="margin:0">${lead}</p>`)}
+    html: layout(`${intro(`<p style="margin:0 0 6px;font:600 17px/1.4 Arial,sans-serif">${esc(title)}</p><p style="margin:0">${lead}</p>${pending ? `<p style="margin:12px 0 0;padding:10px 14px;background:${CIEL};border-radius:12px;font:600 14px/1.5 Arial,sans-serif">${pending}</p>` : ""}`)}
       <tr><td style="padding:16px 28px 4px">${table(rows)}</td></tr>
       ${ch.html}
       ${cap ? `<tr><td style="padding:14px 28px 0;font:13px/1.5 Arial,sans-serif;color:${B2};text-align:center">${esc(cap)}</td></tr>` : ""}
       <tr><td style="padding:22px 28px 30px;text-align:center">${button(adminUrl, "Ouvrir la fiche dans l'administration")}</td></tr>`),
-    text: `${title} - ${who}\n${lead}\n\n${rows.map(([k, v]) => `${k} : ${v}`).join("\n")}\n\n${ch.text}${cap ? `${cap}\n\n` : ""}Fiche dans l'administration : ${adminUrl}`,
+    text: `${title} - ${who}\n${lead}\n${pending ? `${pending}\n` : ""}\n${rows.map(([k, v]) => `${k} : ${v}`).join("\n")}\n\n${ch.text}${cap ? `${cap}\n\n` : ""}Fiche dans l'administration : ${adminUrl}`,
   };
 }
 
@@ -364,7 +414,7 @@ Deno.serve(async (req) => {
   const siteUrl = (Deno.env.get("SITE_URL") ?? "").replace(/\/+$/, "");
   if (!url || !serviceKey || !anonKey) return json({ error: "Configuration Supabase manquante" }, 500);
 
-  let body: { token?: string; id?: string; check?: boolean };
+  let body: { token?: string; id?: string; check?: boolean; auto?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -449,6 +499,25 @@ Deno.serve(async (req) => {
   const current: Row = row;
   const cancelled = current.reservation_status === "annulee";
 
+  // Placement réel de l'invité, lu au moment de l'envoi. Il n'est complet que si tous
+  // ses sièges sont attribués (deux pour « M. & Mme », un sinon).
+  const { data: seatRows } = await db
+    .from("seating_assignments")
+    .select("seat_number,table_id")
+    .eq("rsvp_id", current.id)
+    .order("seat_number", { ascending: true });
+  const seatList = ((seatRows ?? []) as { seat_number: number; table_id: string }[]).sort((x, y) => x.seat_number - y.seat_number);
+  const sameTable = seatList.every((r) => r.table_id === seatList[0].table_id);
+  let tableName = "";
+  if (seatList.length > 0 && sameTable) {
+    const { data: tableRow } = await db.from("seating_tables").select("name").eq("id", seatList[0].table_id).maybeSingle();
+    tableName = (tableRow as { name?: string } | null)?.name ?? "";
+  }
+  const placement: Placement | null =
+    current.attending && !cancelled && tableName && seatList.length === seatsNeeded(current)
+      ? { table: tableName, seats: seatList.map((r) => r.seat_number) }
+      : null;
+
   // Notifications à traiter : en attente pour le site ; l'administration relance aussi les échecs
   const { data: listed } = await db
     .from("rsvp_notifications")
@@ -460,15 +529,35 @@ Deno.serve(async (req) => {
     (n) => n.status !== "envoi_en_cours" || Date.now() - Date.parse(n.last_attempt_at ?? n.created_at) > STUCK_MS,
   );
 
+  if (fromAdmin && queue.length === 0 && body.auto) {
+    // Appel automatique après l'attribution des sièges : rien en attente, rien à envoyer
+    return json({ status: current.email_status, skipped: "rien à envoyer" });
+  }
+
   if (fromAdmin && queue.length === 0) {
     // Rien à relancer : l'administration demande un nouvel envoi du billet
     if (cancelled) {
       return json({ status: current.email_status, error: "Réservation annulée : aucun billet n'est envoyé tant qu'elle n'est pas réactivée" }, 409);
     }
     if (!current.email) return json({ error: "Aucune adresse e-mail pour cette inscription" }, 422);
+    if (!current.attending) {
+      return json({ status: current.email_status, error: "Cet invité a indiqué qu'il sera absent : aucun billet à envoyer" }, 409);
+    }
+    if (!placement) {
+      return json({ status: current.email_status, error: "Sièges non attribués : attribuez d'abord la place de cet invité dans le plan de salle, le billet partira ensuite" }, 409);
+    }
+    // Premier billet de cet invité (placé avant la mise en place de l'envoi après attribution) ou renvoi
+    const { data: earlier } = await db
+      .from("rsvp_notifications")
+      .select("id,details")
+      .eq("rsvp_id", current.id)
+      .eq("audience", "invite")
+      .eq("status", "envoye")
+      .in("event", ["placement", "replacement", "renvoi"]);
+    const alreadySent = ((earlier ?? []) as { details: Notification["details"] }[]).some((e) => e.details?.placement);
     const { data: created } = await db
       .from("rsvp_notifications")
-      .insert({ rsvp_id: current.id, event: "renvoi", audience: "invite", recipient: current.email, details: { guest: current, changes: [], at: new Date().toISOString() } })
+      .insert({ rsvp_id: current.id, event: alreadySent ? "renvoi" : "placement", audience: "invite", recipient: current.email, details: { guest: current, changes: [], at: new Date().toISOString(), placement } })
       .select("id,rsvp_id,event,audience,recipient,details,status,attempts,created_at,last_attempt_at")
       .single();
     if (!created) return json({ error: "Impossible d'enregistrer la demande d'envoi" }, 500);
@@ -572,12 +661,14 @@ Deno.serve(async (req) => {
       .update({ status: "envoi_en_cours", attempts: n.attempts + 1, last_attempt_at: new Date().toISOString() })
       .eq("id", n.id)
       .eq("attempts", n.attempts)
+      // le statut n'a pas changé depuis la lecture (un billet annulé entre-temps ne part pas)
+      .eq("status", n.status)
       .select("id");
     if (!claimed?.length) continue;
 
     const guest: Guest = { ...current, ...(n.details?.guest ?? {}) };
     const changes = n.details?.changes ?? [];
-    const isTicketMail = n.audience === "invite" && n.event !== "annulation";
+    const isTicketMail = n.audience === "invite" && TICKET_EVENTS.includes(n.event);
     let error: string | null = null;
     let subject: string | null = null;
     let recipient: string | null = n.audience === "organisateur" ? organizerEmail : (n.recipient ?? current.email);
@@ -585,13 +676,14 @@ Deno.serve(async (req) => {
     if (configError) error = configError;
     else if (!recipient) error = "Aucune adresse e-mail pour cette inscription";
     else if (isTicketMail && cancelled) error = "Réservation annulée entre-temps : e-mail non envoyé";
+    else if (isTicketMail && !placement) error = "Sièges non attribués ou placement incomplet : billet non envoyé";
     else if (!fromAdmin && sentLastHour >= HOURLY_LIMIT) error = "Trop de notifications en peu de temps : envoi suspendu";
     else {
       try {
         const mail =
           n.audience === "organisateur"
-            ? organizerMail(n.event, guest, changes, n.details?.at, `${siteUrl}/admin?fiche=${current.id}`, capacity)
-            : guestMail(n.event, guest, changes, current.ticket_token, siteUrl);
+            ? organizerMail(n.event, guest, changes, n.details?.at, `${siteUrl}/admin?fiche=${current.id}`, capacity, placement)
+            : guestMail(n.event, guest, changes, current.ticket_token, siteUrl, placement);
         subject = mail.subject;
         await send(recipient, n.audience === "organisateur" ? fromName : guest.guest_name, mail);
         sentLastHour++;
@@ -607,7 +699,15 @@ Deno.serve(async (req) => {
       .update(
         error
           ? { status: "echec", error: error.slice(0, 500), recipient, subject }
-          : { status: "envoye", error: null, sent_at: new Date().toISOString(), recipient, subject },
+          : {
+              status: "envoye",
+              error: null,
+              sent_at: new Date().toISOString(),
+              recipient,
+              subject,
+              // l'historique garde le placement réellement indiqué sur le billet envoyé
+              ...(isTicketMail && placement ? { details: { ...(n.details ?? {}), placement } } : {}),
+            },
       )
       .eq("id", n.id);
     results.push({ event: n.event, audience: n.audience, status: error ? "echec" : "envoye", ...(error ? { error } : {}) });
@@ -628,6 +728,8 @@ Deno.serve(async (req) => {
 
   if (results.length === 0) return json({ status: current.email_status, skipped: "envoi déjà en cours" });
   const failed = results.filter((r) => r.status === "echec");
-  if (failed.length === 0) return json({ status: "envoye", results });
-  return json({ status: "echec", error: failed[0].error, results }, configError ? 500 : 502);
+  // ticket : résultat du billet adressé à l'invité pendant cet appel (null si aucun billet à envoyer)
+  const ticket = guestOutcome ? ((guestOutcome as { ok: boolean }).ok ? "envoye" : "echec") : null;
+  if (failed.length === 0) return json({ status: "envoye", ticket, results });
+  return json({ status: "echec", ticket, error: failed[0].error, results }, configError ? 500 : 502);
 });

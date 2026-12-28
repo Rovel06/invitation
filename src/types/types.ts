@@ -1,4 +1,5 @@
-export type EmailStatus = "en_attente" | "envoi_en_cours" | "envoye" | "echec";
+/** « annule » : billet remplacé avant son envoi (placement modifié ou retiré) */
+export type EmailStatus = "en_attente" | "envoi_en_cours" | "envoye" | "echec" | "annule";
 export type TicketStatus = "genere" | "invalide";
 export type ReservationStatus = "confirmee" | "annulee";
 
@@ -88,7 +89,8 @@ export interface RsvpHistoryEntry {
 export interface RsvpNotification {
   id: string;
   rsvp_id: string;
-  event: "inscription" | "modification" | "annulation" | "reactivation" | "renvoi";
+  /** placement : billet envoyé après l'attribution des sièges ; replacement : billet actualisé après un changement */
+  event: "inscription" | "modification" | "annulation" | "reactivation" | "renvoi" | "placement" | "replacement";
   audience: "invite" | "organisateur";
   recipient: string | null;
   subject: string | null;
@@ -97,7 +99,20 @@ export interface RsvpNotification {
   attempts: number;
   created_at: string;
   sent_at: string | null;
+  /** Table et sièges indiqués sur le billet (e-mails de billet uniquement) */
+  placement?: TicketPlacement | null;
 }
+
+/** Table et siège(s) d'un invité */
+export interface TicketPlacement {
+  table: string;
+  seats: number[];
+}
+
+/** E-mail de billet adressé à un invité, avec le placement qu'il indique */
+export type TicketNotification = Pick<RsvpNotification, "id" | "rsvp_id" | "event" | "status" | "error" | "created_at" | "sent_at"> & {
+  placement: TicketPlacement | null;
+};
 
 /** Données publiques d'un billet (lecture par jeton secret) */
 export interface TicketData {
@@ -110,6 +125,8 @@ export interface TicketData {
   reservation_status?: ReservationStatus;
   reference: string;
   updated_at: string;
+  /** Table et sièges, une fois le placement complet ; sinon le billet est en préparation */
+  placement?: TicketPlacement | null;
 }
 
 export interface CountdownTime {

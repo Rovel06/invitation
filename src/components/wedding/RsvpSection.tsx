@@ -72,7 +72,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
   const [drinkError, setDrinkError] = useState("");
   const [relationshipError, setRelationshipError] = useState("");
   const [attendingError, setAttendingError] = useState("");
-  const [ticketToken, setTicketToken] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [mode, setMode] = useState<Mode>("new");
   /** Dernières informations enregistrées dans la base pour cet invité */
@@ -115,7 +114,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
   function show(g: GuestRsvp) {
     setSaved(g);
     fill(g);
-    setTicketToken(g.token);
     setMode(g.reservation_status === "annulee" ? "cancelled" : "view");
     remember(g.email);
   }
@@ -135,7 +133,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
     setRelationship("");
     setAttending(null);
     setMessage("");
-    setTicketToken("");
     setLookupEmail("");
     setLookupError("");
     clearErrors();
@@ -306,7 +303,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
       return;
     }
 
-    setTicketToken(result.token);
     setSentTo(payload.email.toLowerCase());
     // Les données affichées sont relues dans la base après l'enregistrement
     const g = await refresh(payload.email);
@@ -519,26 +515,15 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
                   : "Merci pour votre réponse."}
               </p>
               <p className="max-w-sm text-sm leading-relaxed" style={{ color: "hsl(var(--bleu-1))" }}>
-                {attending === "yes"
-                  ? "Votre réponse est enregistrée. Votre billet d'invitation vous est envoyé par e-mail à "
-                  : "Votre réponse est enregistrée. Un e-mail de confirmation vous est envoyé à "}
-                <strong className="break-all font-semibold">{sentTo}</strong>.
+                {attending === "yes" ? (
+                  <>
+                    Votre réponse est enregistrée. Votre billet d'invitation vous sera envoyé par e-mail à{" "}
+                    <strong className="break-all font-semibold">{sentTo}</strong> dès que votre place aura été attribuée.
+                  </>
+                ) : (
+                  "Votre réponse est enregistrée. Merci de nous avoir prévenus : vous serez présent(e) dans nos pensées."
+                )}
               </p>
-              {attending === "yes" && ticketToken && (
-                <a
-                  href={`/billet/${ticketToken}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-white transition hover:brightness-110"
-                  style={{
-                    background: "linear-gradient(135deg, hsl(224 55% 30%), hsl(var(--bleu-nuit)) 70%)",
-                    boxShadow: "0 12px 24px -12px hsl(var(--bleu-nuit) / 0.6)",
-                  }}
-                >
-                  <Ticket className="h-4 w-4" aria-hidden="true" />
-                  Voir mon billet
-                </a>
-              )}
               <button
                 type="button"
                 onClick={() => {

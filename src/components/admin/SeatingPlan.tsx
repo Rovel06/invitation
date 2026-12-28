@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast as baseToast } from "sonner";
-import { Armchair, CheckCircle2, History, Loader2, Pencil, Plus, Search, Trash2, UserMinus, Users, X } from "lucide-react";
+import { Armchair, CheckCircle2, History, Loader2, Pencil, Plus, Search, Send, Trash2, UserMinus, Users, X } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { STAGE_LABEL, STAGES, TicketStageBadge, ticketInfos } from "@/components/admin/ticketStage";
 import { CAPACITY, seatsFor } from "@/components/wedding/eventData";
 import {
   assignSeats,
@@ -19,11 +20,14 @@ import {
   listSeatingAssignments,
   listSeatingHistory,
   listSeatingTables,
+  listTicketNotifications,
+  resendTicket,
   saveSeatingTable,
+  sendPlacementTicket,
   subscribeSeating,
   unassignSeats,
 } from "@/services/api";
-import type { RsvpResponse, SeatingAssignment, SeatingHistoryEntry, SeatingTable } from "@/types/types";
+import type { RsvpResponse, SeatingAssignment, SeatingHistoryEntry, SeatingTable, TicketNotification } from "@/types/types";
 
 const B1 = "hsl(var(--bleu-1))";
 const B2 = "hsl(var(--bleu-2))";
@@ -340,6 +344,8 @@ export default function SeatingPlan({
   const [tables, setTables] = useState<SeatingTable[]>([]);
   const [assignments, setAssignments] = useState<SeatingAssignment[]>([]);
   const [history, setHistory] = useState<SeatingHistoryEntry[]>([]);
+  const [tickets, setTickets] = useState<TicketNotification[]>([]);
+  const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
@@ -355,7 +361,9 @@ export default function SeatingPlan({
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [t, a, h] = await Promise.all([listSeatingTables(), listSeatingAssignments(), listSeatingHistory()]);
+      // le suivi des billets est secondaire : son échec ne doit pas bloquer le plan de salle
+      const [t, a, h, n] = await Promise.all([listSeatingTables(), listSeatingAssignments(), listSeatingHistory(), listTicketNotifications().catch(() => null)]);
+      if (n) setTickets(n);
       setTables(t);
       setAssignments(a);
       setHistory(h);
@@ -449,6 +457,14 @@ export default function SeatingPlan({
     };
   }, [tables, live, confirmed, guestState]);
 
+  /** Étape du billet de chaque invité confirmé */
+  const infos = useMemo(() => ticketInfos(confirmed, tables, assignments, tickets), [confirmed, tables, assignments, tickets]);
+  const stageCounts = useMemo(() => {
+    const counts = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<(typeof STAGES)[number], number>;
+    for (const info of infos.values()) counts[info.stage]++;
+    return counts;
+  }, [infos]);
+
   const visibleGuests = useMemo(() => {
     const q = query.trim().toLowerCase();
     return confirmed.filter((r) => {
@@ -463,6 +479,7 @@ export default function SeatingPlan({
   const active = activeId ? (guestsById.get(activeId) ?? null) : null;
   const need = active ? seatsFor(active.status) : 1;
   const activePlacement = active ? placements.get(active.id) : undefined;
+  const activeInfo = active ? infos.get(active.id) : undefined;
 
   // L'invité sélectionné a disparu des réservations confirmées (annulation, absence) : on le désélectionne
   useEffect(() => {
@@ -544,6 +561,12 @@ export default function SeatingPlan({
       );
       setSelection(null);
       setActiveId(null);
+      // Placement validé : le billet part aussitôt. En cas d'échec, l'attribution est conservée.
+      const sent = await sendPlacementTicket(active.id);
+      if (sent.ticket === "envoye") toast.success(`Billet envoyé à ${active.email ?? fullName(active)}.`);
+      else if (sent.ticket === "echec") {
+        toast.error(`Sièges attribués, mais le billet n'a pas pu être envoyé : ${sent.error ?? "erreur inconnue"}. L'attribution est conservée : sélectionnez l'invité pour relancer l'envoi.`);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Attribution impossible.");
       setSelection(null);
@@ -568,6 +591,18 @@ export default function SeatingPlan({
       setBusy(false);
       void load(true);
     }
+  }
+
+  /** Envoi ou renvoi manuel du billet de l'invité sélectionné, sans toucher à ses sièges */
+  async function sendActiveTicket() {
+    if (!active) return;
+    setSending(true);
+    const res = await resendTicket(active.id);
+    setSending(false);
+    if (res.ok) toast.success(`Billet envoyé à ${active.email ?? fullName(active)}.`);
+    else toast.error(`Échec de l'envoi du billet : ${res.error ?? "erreur inconnue"}`);
+    void load(true);
+    refreshRsvps.current();
   }
 
   const deleteGuests = toDelete ? new Set(occupantsByTable.get(toDelete.id)?.values() ?? []).size : 0;
@@ -644,6 +679,18 @@ export default function SeatingPlan({
         ))}
       </ul>
 
+      {/* Suivi des billets : un billet part dès que les sièges d'un invité sont attribués */}
+      <ul className="mt-3 flex flex-wrap items-center gap-2" aria-label="Suivi des billets" data-testid="ticket-stats">
+        {STAGES.map((stage) => (
+          <li key={stage} className="flex items-center gap-1.5">
+            <TicketStageBadge stage={stage} />
+            <span className="text-sm font-semibold" style={{ color: stage === "echec" && stageCounts[stage] > 0 ? "hsl(0 65% 40%)" : B1 }}>
+              {stageCounts[stage]}
+            </span>
+          </li>
+        ))}
+      </ul>
+
       {/* Légende et création de table */}
       <div className="paper-card mt-4 flex flex-wrap items-center justify-between gap-3 p-4">
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" style={{ color: B1 }} aria-label="Légende des sièges">
@@ -716,6 +763,7 @@ export default function SeatingPlan({
                 const state = guestState(r);
                 const table = placement ? tablesById.get(placement.tableId) : undefined;
                 const selected = r.id === activeId;
+                const info = infos.get(r.id);
                 return (
                   <li key={r.id}>
                     <button
@@ -758,6 +806,7 @@ export default function SeatingPlan({
                             {table?.name} · {placement ? seatList(placement.seats) : ""}
                           </span>
                         )}
+                        {info && info.stage !== "attente_attribution" && <TicketStageBadge stage={info.stage} short />}
                       </span>
                     </button>
                   </li>
@@ -857,12 +906,26 @@ export default function SeatingPlan({
                       ? `Actuellement : ${tablesById.get(activePlacement.tableId)?.name}, ${seatList(activePlacement.seats)}. Touchez un siège disponible pour ${activePlacement.seats.length < need ? "compléter" : "déplacer"}.`
                       : "Touchez un siège disponible sur le plan."}
               </p>
+              {activeInfo && (
+                <p className="mt-1 text-xs" style={{ color: "hsl(var(--bleu-5))" }} data-testid="seating-ticket">
+                  <span className="font-semibold text-white">{STAGE_LABEL[activeInfo.stage]}</span>
+                  {activeInfo.assignedAt ? ` · attribué le ${fmtDate(activeInfo.assignedAt)}` : ""}
+                  {activeInfo.sentAt ? ` · billet envoyé le ${fmtDate(activeInfo.sentAt)}` : ""}
+                  {activeInfo.error ? ` · ${activeInfo.error}` : ""}
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={confirmSelection} disabled={!ready || busy} className="inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50" style={{ background: GOLD, color: "#3A2A00" }}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
                 {activePlacement ? "Déplacer ici" : "Attribuer"}
               </button>
+              {activeInfo && activeInfo.stage !== "attente_attribution" && (
+                <button type="button" onClick={sendActiveTicket} disabled={busy || sending} className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 px-4 py-2 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-50">
+                  {sending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+                  {activeInfo.stage === "envoye" ? "Renvoyer le billet" : "Envoyer le billet"}
+                </button>
+              )}
               {activePlacement && (
                 <button type="button" onClick={removeActive} disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 px-4 py-2 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-50">
                   <UserMinus className="h-4 w-4" aria-hidden="true" /> Retirer du plan

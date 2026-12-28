@@ -37,10 +37,24 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import SeatingPlan from "@/components/admin/SeatingPlan";
+import { STAGE_LABEL, STAGES, type TicketInfo, type TicketStage, TicketStageBadge, ticketInfos } from "@/components/admin/ticketStage";
 import { WeddingRings } from "@/components/wedding/Ornaments";
 import { CAPACITY, COUPLE, RELATIONSHIPS, STATUSES, seatsFor, THEME } from "@/components/wedding/eventData";
-import { checkEmailSetup, deleteRsvp, isAdmin, listRsvpHistory, listRsvpNotifications, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
-import type { EmailStatus, RsvpHistoryEntry, RsvpNotification, RsvpResponse } from "@/types/types";
+import {
+  checkEmailSetup,
+  deleteRsvp,
+  isAdmin,
+  listRsvpHistory,
+  listRsvpNotifications,
+  listRsvps,
+  listSeatingAssignments,
+  listSeatingTables,
+  listTicketNotifications,
+  resendTicket,
+  updateRsvp,
+  type RsvpPatch,
+} from "@/services/api";
+import type { EmailStatus, RsvpHistoryEntry, RsvpNotification, RsvpResponse, SeatingAssignment, SeatingTable, TicketNotification } from "@/types/types";
 
 const B1 = "hsl(var(--bleu-1))";
 const B2 = "hsl(var(--bleu-2))";
@@ -55,6 +69,7 @@ const EMAIL_LABEL: Record<EmailStatus, string> = {
   envoi_en_cours: "Envoi en cours",
   envoye: "Envoyé",
   echec: "Échec",
+  annule: "Annulé (placement modifié)",
 };
 
 const fmtDate = (iso: string | null) =>
@@ -74,6 +89,21 @@ function EmailBadge({ status }: { status: EmailStatus }) {
     <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" style={style}>
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
       {EMAIL_LABEL[status]}
+    </span>
+  );
+}
+
+/** Étape du billet d'une réservation, avec la table et les sièges quand ils sont attribués */
+function TicketCell({ info }: { info?: TicketInfo }) {
+  if (!info) return <span className="text-xs">Sans billet</span>;
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <TicketStageBadge stage={info.stage} />
+      {info.table && info.seats.length > 0 && (
+        <span className="text-[0.7rem]" style={{ color: B2 }}>
+          {info.table} · {info.seats.length > 1 ? `sièges ${info.seats.join(" et ")}` : `siège ${info.seats[0]}`}
+        </span>
+      )}
     </span>
   );
 }
@@ -123,6 +153,8 @@ const NOTIF_EVENT: Record<RsvpNotification["event"], string> = {
   annulation: "Annulation",
   reactivation: "Réactivation",
   renvoi: "Renvoi du billet",
+  placement: "Billet (sièges attribués)",
+  replacement: "Billet actualisé (placement modifié)",
 };
 
 /** E-mails liés à une inscription : destinataire, statut, date et erreur éventuelle */
@@ -173,6 +205,11 @@ function NotificationsPanel({ rsvpId, refreshKey }: { rsvpId: string; refreshKey
                 {n.attempts > 1 ? ` · ${n.attempts} tentatives` : ""}
               </p>
               {n.subject && <p className="mt-0.5 break-words">{n.subject}</p>}
+              {n.placement && (
+                <p className="mt-0.5 break-words">
+                  {n.placement.table} · {n.placement.seats.length > 1 ? `sièges ${n.placement.seats.join(" et ")}` : `siège ${n.placement.seats[0]}`}
+                </p>
+              )}
               {n.status === "echec" && n.error && (
                 <p role="alert" className="mt-1 break-words rounded-lg bg-red-50 px-2 py-1 text-red-700">
                   {n.error}
@@ -406,7 +443,10 @@ function Detail({
   onResend,
   onDelete,
   resending,
+  ticket,
 }: {
+  /** Étape du billet et placement (réservations confirmées uniquement) */
+  ticket?: TicketInfo;
   row: RsvpResponse;
   onClose: () => void;
   onSaved: (r: RsvpResponse) => void;
@@ -506,8 +546,28 @@ function Detail({
             <span className="text-sm font-semibold" style={{ color: B1 }}>
               · E-mail
             </span>
-            <EmailBadge status={row.email_status} />
+            {ticket ? <TicketStageBadge stage={ticket.stage} /> : <EmailBadge status={row.email_status} />}
           </div>
+          {ticket && (
+            <dl className="mt-3 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-3" style={{ color: B1 }} data-testid="detail-placement">
+              <div>
+                <dt className="font-semibold">Placement</dt>
+                <dd>
+                  {ticket.table && ticket.seats.length
+                    ? `${ticket.table} · ${ticket.seats.length > 1 ? `sièges ${ticket.seats.join(" et ")}` : `siège ${ticket.seats[0]}`}${ticket.stage === "attente_attribution" ? " (incomplet)" : ""}`
+                    : "Aucun siège attribué"}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold">Date d'attribution</dt>
+                <dd>{fmtDate(ticket.assignedAt)}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold">Date d'envoi du billet</dt>
+                <dd>{fmtDate(ticket.sentAt)}</dd>
+              </div>
+            </dl>
+          )}
           <p className="mt-2 text-xs" style={{ color: B1 }}>
             {row.email_attempts} tentative{row.email_attempts > 1 ? "s" : ""}
             {row.email_sent_at ? ` · dernier envoi réussi le ${fmtDate(row.email_sent_at)}` : ""}
@@ -518,9 +578,9 @@ function Detail({
             </p>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => onResend(row)} disabled={resending || dirty || cancelled} className={NIGHT_BTN} style={{ background: NIGHT }}>
+            <button type="button" onClick={() => onResend(row)} disabled={resending || dirty || cancelled || !ticket || ticket.stage === "attente_attribution"} className={NIGHT_BTN} style={{ background: NIGHT }}>
               {resending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
-              {row.attending ? "Renvoyer le billet" : "Renvoyer l'e-mail"}
+              {ticket?.stage === "envoye" ? "Renvoyer le billet" : "Envoyer le billet"}
             </button>
             {row.attending && !cancelled && (
               <a href={`/billet/${row.ticket_token}`} target="_blank" rel="noreferrer" className={GHOST_BTN}>
@@ -528,6 +588,11 @@ function Detail({
               </a>
             )}
           </div>
+          {ticket?.stage === "attente_attribution" && (
+            <p className="mt-2 text-xs" style={{ color: B2 }}>
+              Le billet part automatiquement dès que {seatsFor(row.status) === 2 ? "les deux sièges sont attribués" : "le siège est attribué"} dans le plan de salle.
+            </p>
+          )}
           {dirty && (
             <p className="mt-2 text-xs" style={{ color: B2 }}>
               Enregistrez vos modifications avant de renvoyer le billet.
@@ -654,7 +719,9 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [query, setQuery] = useState("");
   const [presence, setPresence] = useState<"all" | RowState>("all");
   const [relation, setRelation] = useState("all");
-  const [mail, setMail] = useState<"all" | EmailStatus>("all");
+  const [mail, setMail] = useState<"all" | TicketStage>("all");
+  // Plan de salle et e-mails de billet : servent à afficher l'étape du billet de chaque invité
+  const [seating, setSeating] = useState<{ tables: SeatingTable[]; assignments: SeatingAssignment[]; tickets: TicketNotification[] }>({ tables: [], assignments: [], tickets: [] });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<RsvpResponse | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -679,7 +746,15 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     if (!silent) setLoading(true);
     setLoadError("");
     try {
-      setRows(await listRsvps());
+      const [list, tables, assignments, tickets] = await Promise.all([
+        listRsvps(),
+        // le suivi des billets ne doit jamais empêcher l'affichage des réservations
+        listSeatingTables().catch(() => [] as SeatingTable[]),
+        listSeatingAssignments().catch(() => [] as SeatingAssignment[]),
+        listTicketNotifications().catch(() => [] as TicketNotification[]),
+      ]);
+      setRows(list);
+      setSeating({ tables, assignments, tickets });
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Chargement impossible.");
     } finally {
@@ -700,7 +775,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     }
   }, [rows]);
 
+  const infos = useMemo(() => ticketInfos(rows, seating.tables, seating.assignments, seating.tickets), [rows, seating]);
+
   const stats = useMemo(() => {
+    const stage = (s: TicketStage) => [...infos.values()].filter((i) => i.stage === s).length;
     // Une réservation annulée libère ses places : elle ne compte ni comme présente ni dans le total des personnes
     const present = rows.filter((r) => rowState(r) === "confirmee");
     return {
@@ -711,11 +789,12 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       guests: present.reduce((sum, r) => sum + r.guest_count, 0),
       // places qu'occupaient les réservations annulées avant leur annulation
       freed: rows.filter((r) => rowState(r) === "annulee" && r.attending).reduce((sum, r) => sum + r.guest_count, 0),
-      sent: rows.filter((r) => r.email_status === "envoye").length,
-      failed: rows.filter((r) => r.email_status === "echec").length,
-      waiting: rows.filter((r) => r.email_status === "en_attente" || r.email_status === "envoi_en_cours").length,
+      sent: stage("envoye"),
+      failed: stage("echec"),
+      unseated: stage("attente_attribution"),
+      waiting: stage("attente_envoi") + stage("a_actualiser"),
     };
-  }, [rows]);
+  }, [rows, infos]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -723,10 +802,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       if (q && !`${r.guest_name} ${r.email ?? ""} ${r.phone_number ?? ""}`.toLowerCase().includes(q)) return false;
       if (presence !== "all" && rowState(r) !== presence) return false;
       if (relation !== "all" && r.relationship !== relation) return false;
-      if (mail !== "all" && r.email_status !== mail) return false;
+      if (mail !== "all" && infos.get(r.id)?.stage !== mail) return false;
       return true;
     });
-  }, [rows, query, presence, relation, mail]);
+  }, [rows, query, presence, relation, mail, infos]);
 
   const selected = rows.find((r) => r.id === selectedId) ?? null;
 
@@ -734,7 +813,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     setResendingId(row.id);
     const res = await resendTicket(row.id);
     setResendingId(null);
-    if (res.ok) toast.success(`E-mail envoyé à ${row.email}.`);
+    if (res.ok) toast.success(`Billet envoyé à ${row.email}.`);
     else toast.error(`Échec de l'envoi : ${res.error ?? "erreur inconnue"}`);
     void load(true);
   }
@@ -755,11 +834,22 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     }
   }
 
+  /** Colonnes « billet » de l'export : étape, table, sièges, dates d'attribution et d'envoi */
+  function ticketCells(r: RsvpResponse) {
+    const info = infos.get(r.id);
+    if (!info) return ["Sans billet", "", "", "", ""];
+    return [STAGE_LABEL[info.stage], info.table ?? "", info.seats.join(" et "), info.assignedAt ? fmtDate(info.assignedAt) : "", info.sentAt ? fmtDate(info.sentAt) : ""];
+  }
+  const canSend = (r: RsvpResponse) => {
+    const info = infos.get(r.id);
+    return Boolean(info) && info?.stage !== "attente_attribution";
+  };
+
   function exportCsv() {
-    const head = ["Statut", "Nom", "E-mail", "Téléphone", "Réservation", "Participants", "Relation", "Boisson", "Message", "E-mail billet", "Inscrit le", "Modifié le", "Annulée le"];
+    const head = ["Statut", "Nom", "E-mail", "Téléphone", "Réservation", "Participants", "Relation", "Boisson", "Message", "Billet", "Table", "Sièges", "Sièges attribués le", "Billet envoyé le", "Inscrit le", "Modifié le", "Annulée le"];
     const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = filtered.map((r) =>
-      [r.status, r.guest_name, r.email, r.phone_number, STATE_LABEL[rowState(r)], rowState(r) === "confirmee" ? r.guest_count : 0, r.relationship, r.drink_preference, r.message, EMAIL_LABEL[r.email_status], fmtDate(r.created_at), fmtDate(r.updated_at), r.cancelled_at ? fmtDate(r.cancelled_at) : ""]
+      [r.status, r.guest_name, r.email, r.phone_number, STATE_LABEL[rowState(r)], rowState(r) === "confirmee" ? r.guest_count : 0, r.relationship, r.drink_preference, r.message, ...ticketCells(r), fmtDate(r.created_at), fmtDate(r.updated_at), r.cancelled_at ? fmtDate(r.cancelled_at) : ""]
         .map(cell)
         .join(";"),
     );
@@ -777,9 +867,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     { label: "Réservations confirmées", value: stats.present, icon: UserCheck },
     { label: "Absents", value: stats.absent, icon: UserX },
     { label: "Réservations annulées", value: stats.cancelled, icon: Ban },
-    { label: "E-mails envoyés", value: stats.sent, icon: CheckCircle2 },
+    { label: "En attente d'attribution", value: stats.unseated, icon: Armchair },
+    { label: "Billets envoyés", value: stats.sent, icon: CheckCircle2 },
     { label: "Envois en échec", value: stats.failed, icon: AlertTriangle, alert: stats.failed > 0 },
-    { label: "Envois en attente", value: stats.waiting, icon: Clock },
+    { label: "Billets à envoyer", value: stats.waiting, icon: Clock },
   ];
 
   return (
@@ -842,7 +933,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         <CapacityPanel confirmed={stats.guests} freed={stats.freed} reservations={stats.total} />
 
         {/* Statistiques */}
-        <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+        <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
           {cards.map(({ label, value, icon: Icon, alert }) => (
             <li key={label} className="paper-card p-4">
               <Icon className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" style={{ color: alert ? "hsl(0 65% 45%)" : B2 }} />
@@ -883,11 +974,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
               </option>
             ))}
           </select>
-          <select aria-label="Filtrer par statut d'e-mail" className="field md:w-44" value={mail} onChange={(e) => setMail(e.target.value as typeof mail)}>
-            <option value="all">Tous les e-mails</option>
-            <option value="envoye">Envoyés</option>
-            <option value="en_attente">En attente</option>
-            <option value="echec">En échec</option>
+          <select aria-label="Filtrer par étape du billet" className="field md:w-56" value={mail} onChange={(e) => setMail(e.target.value as typeof mail)}>
+            <option value="all">Tous les billets</option>
+            {STAGES.map((s) => (
+              <option key={s} value={s}>
+                {STAGE_LABEL[s]}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -921,7 +1014,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                     <th className="px-4 py-3 font-semibold">Réservation</th>
                     <th className="px-4 py-3 text-center font-semibold">Pers.</th>
                     <th className="px-4 py-3 font-semibold">Relation</th>
-                    <th className="px-4 py-3 font-semibold">E-mail billet</th>
+                    <th className="px-4 py-3 font-semibold">Billet</th>
                     <th className="px-4 py-3 font-semibold">Inscrit le</th>
                     <th className="px-4 py-3 text-right font-semibold">Actions</th>
                   </tr>
@@ -948,8 +1041,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                       </td>
                       <td className="px-4 py-3 text-center">{rowState(r) === "confirmee" ? r.guest_count : "-"}</td>
                       <td className="px-4 py-3">{r.relationship ?? "-"}</td>
-                      <td className="px-4 py-3">
-                        <EmailBadge status={r.email_status} />
+                      <td className="max-w-[15rem] px-4 py-3">
+                        <TicketCell info={infos.get(r.id)} />
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-xs">{fmtDate(r.created_at)}</td>
                       <td className="px-4 py-3">
@@ -957,7 +1050,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                           <button type="button" onClick={() => setSelectedId(r.id)} aria-label={`Voir ou modifier ${r.guest_name}`} title="Voir / modifier" className="rounded-full p-2 transition hover:bg-[hsl(var(--bleu-ciel))]">
                             <Pencil className="h-4 w-4" aria-hidden="true" />
                           </button>
-                          <button type="button" onClick={() => resend(r)} disabled={resendingId === r.id} aria-label={`Renvoyer le billet à ${r.guest_name}`} title="Renvoyer le billet" className="rounded-full p-2 transition hover:bg-[hsl(var(--bleu-ciel))] disabled:opacity-50">
+                          <button type="button" onClick={() => resend(r)} disabled={resendingId === r.id || !canSend(r)} aria-label={`Envoyer le billet à ${r.guest_name}`} title={canSend(r) ? "Envoyer ou renvoyer le billet" : "Le billet part après l'attribution des sièges"} className="rounded-full p-2 transition hover:bg-[hsl(var(--bleu-ciel))] disabled:opacity-50">
                             {resendingId === r.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
                           </button>
                           <button type="button" onClick={() => setToDelete(r)} aria-label={`Supprimer ${r.guest_name}`} title="Supprimer" className="rounded-full p-2 text-red-700 transition hover:bg-red-50">
@@ -996,14 +1089,14 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                       </span>
                     )}
                     {rowState(r) === "annulee" && r.cancelled_at && <span>annulée le {fmtDate(r.cancelled_at)}</span>}
-                    <EmailBadge status={r.email_status} />
+                    <TicketCell info={infos.get(r.id)} />
                     <span>{fmtDate(r.created_at)}</span>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" onClick={() => setSelectedId(r.id)} className={GHOST_BTN}>
                       <Pencil className="h-4 w-4" aria-hidden="true" /> Détails
                     </button>
-                    <button type="button" onClick={() => resend(r)} disabled={resendingId === r.id} className={GHOST_BTN}>
+                    <button type="button" onClick={() => resend(r)} disabled={resendingId === r.id || !canSend(r)} className={GHOST_BTN}>
                       {resendingId === r.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
                       Renvoyer
                     </button>
@@ -1029,6 +1122,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           onResend={resend}
           onDelete={setToDelete}
           resending={resendingId === selected.id}
+          ticket={infos.get(selected.id)}
         />
       )}
 
