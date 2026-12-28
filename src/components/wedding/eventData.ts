@@ -25,4 +25,8 @@ export const RELATIONSHIPS = [
   "Ami (e) de la mariée",
 ] as const;
 
-export const MAX_GUESTS = 5;
+/** Capacité totale de l'événement (copie dans la base : fonction rsvp_capacity) */
+export const CAPACITY = 150;
+
+/** Places occupées selon le statut : un couple compte pour deux (copie dans la base : rsvp_seats) */
+export const seatsFor = (status: string | null | undefined) => (status === "M. & Mme" ? 2 : 1);

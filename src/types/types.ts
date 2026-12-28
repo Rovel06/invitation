@@ -84,6 +84,21 @@ export interface RsvpHistoryEntry {
   created_at: string;
 }
 
+/** Notification par e-mail liée à une inscription (file d'envoi et historique) */
+export interface RsvpNotification {
+  id: string;
+  rsvp_id: string;
+  event: "inscription" | "modification" | "annulation" | "reactivation" | "renvoi";
+  audience: "invite" | "organisateur";
+  recipient: string | null;
+  subject: string | null;
+  status: EmailStatus;
+  error: string | null;
+  attempts: number;
+  created_at: string;
+  sent_at: string | null;
+}
+
 /** Données publiques d'un billet (lecture par jeton secret) */
 export interface TicketData {
   status: string | null;

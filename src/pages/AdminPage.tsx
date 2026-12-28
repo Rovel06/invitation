@@ -36,9 +36,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WeddingRings } from "@/components/wedding/Ornaments";
-import { COUPLE, RELATIONSHIPS, STATUSES, THEME } from "@/components/wedding/eventData";
-import { checkEmailSetup, deleteRsvp, isAdmin, listRsvpHistory, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
-import type { EmailStatus, RsvpHistoryEntry, RsvpResponse } from "@/types/types";
+import { CAPACITY, COUPLE, RELATIONSHIPS, STATUSES, seatsFor, THEME } from "@/components/wedding/eventData";
+import { checkEmailSetup, deleteRsvp, isAdmin, listRsvpHistory, listRsvpNotifications, listRsvps, resendTicket, updateRsvp, type RsvpPatch } from "@/services/api";
+import type { EmailStatus, RsvpHistoryEntry, RsvpNotification, RsvpResponse } from "@/types/types";
 
 const B1 = "hsl(var(--bleu-1))";
 const B2 = "hsl(var(--bleu-2))";
@@ -109,11 +109,130 @@ const HISTORY_FIELDS: [keyof RsvpHistoryEntry["previous"], string][] = [
   ["email", "E-mail"],
   ["phone_number", "Téléphone"],
   ["attending", "Présence"],
-  ["guest_count", "Participants"],
+  ["guest_count", "Places"],
   ["relationship", "Relation"],
   ["drink_preference", "Boisson"],
   ["message", "Message"],
 ];
+
+const NOTIF_EVENT: Record<RsvpNotification["event"], string> = {
+  inscription: "Inscription",
+  modification: "Modification",
+  annulation: "Annulation",
+  reactivation: "Réactivation",
+  renvoi: "Renvoi du billet",
+};
+
+/** E-mails liés à une inscription : destinataire, statut, date et erreur éventuelle */
+function NotificationsPanel({ rsvpId, refreshKey }: { rsvpId: string; refreshKey: string }) {
+  const [items, setItems] = useState<RsvpNotification[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    listRsvpNotifications(rsvpId)
+      .then((list) => alive && setItems(list))
+      .catch((err) => alive && setError(err instanceof Error ? err.message : "Lecture impossible."));
+    return () => {
+      alive = false;
+    };
+  }, [rsvpId, refreshKey]);
+
+  return (
+    <section className="rounded-2xl p-4" style={{ border: "1px solid hsl(var(--filet))" }} aria-label="Notifications par e-mail">
+      <h3 className="flex items-center gap-2 text-sm font-semibold" style={{ color: B1 }}>
+        <Mail className="h-4 w-4" aria-hidden="true" /> Notifications par e-mail
+      </h3>
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-red-700">
+          Notifications indisponibles : {error}
+        </p>
+      ) : items === null ? (
+        <p className="mt-2 text-xs" style={{ color: B2 }}>
+          Chargement…
+        </p>
+      ) : items.length === 0 ? (
+        <p className="mt-2 text-xs" style={{ color: B2 }}>
+          Aucune notification enregistrée pour cette inscription.
+        </p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {items.map((n) => (
+            <li key={n.id} className="rounded-xl px-3 py-2 text-xs" style={{ background: "hsl(var(--bleu-brume))", color: B1 }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">
+                  {NOTIF_EVENT[n.event]} · {n.audience === "organisateur" ? "aux organisateurs" : "à l'invité"}
+                </span>
+                <EmailBadge status={n.status} />
+              </div>
+              <p className="mt-1 break-words" style={{ color: B2 }}>
+                {n.sent_at ? `Envoyé le ${fmtDate(n.sent_at)}` : `Créé le ${fmtDate(n.created_at)}`}
+                {n.recipient ? ` · ${n.recipient}` : ""}
+                {n.attempts > 1 ? ` · ${n.attempts} tentatives` : ""}
+              </p>
+              {n.subject && <p className="mt-0.5 break-words">{n.subject}</p>}
+              {n.status === "echec" && n.error && (
+                <p role="alert" className="mt-1 break-words rounded-lg bg-red-50 px-2 py-1 text-red-700">
+                  {n.error}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Jauge de remplissage : places confirmées, libérées et disponibles sur la capacité totale */
+function CapacityPanel({ confirmed, freed, reservations }: { confirmed: number; freed: number; reservations: number }) {
+  const available = Math.max(CAPACITY - confirmed, 0);
+  const rate = Math.min(Math.round((confirmed / CAPACITY) * 100), 100);
+  const tone = rate >= 100 ? "hsl(0 65% 45%)" : rate >= 85 ? "hsl(32 85% 45%)" : NIGHT;
+  const figures = [
+    { label: "Capacité totale", value: CAPACITY },
+    { label: "Places confirmées", value: confirmed },
+    { label: "Places disponibles", value: available },
+    { label: "Places annulées ou libérées", value: freed },
+    { label: "Réservations enregistrées", value: reservations },
+  ];
+  return (
+    <section className="paper-card mt-6 p-5" aria-label="Capacité de l'événement" data-testid="capacity">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-xl italic" style={{ color: B1 }}>
+          Capacité de l'événement
+        </h2>
+        <p className="text-sm font-semibold" style={{ color: tone }}>
+          {confirmed} / {CAPACITY} places · {rate} %{rate >= 100 ? " · complet" : ""}
+        </p>
+      </div>
+      <div
+        className="mt-3 h-3 w-full overflow-hidden rounded-full"
+        style={{ background: "hsl(var(--bleu-ciel))" }}
+        role="progressbar"
+        aria-label="Taux de remplissage"
+        aria-valuemin={0}
+        aria-valuemax={CAPACITY}
+        aria-valuenow={Math.min(confirmed, CAPACITY)}
+        aria-valuetext={`${confirmed} places confirmées sur ${CAPACITY}`}
+      >
+        <div className="h-full rounded-full" style={{ width: `${rate}%`, background: tone }} />
+      </div>
+      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {figures.map((f) => (
+          <div key={f.label}>
+            <dd className="font-display text-2xl leading-none" style={{ color: B1 }}>
+              {f.value}
+            </dd>
+            <dt className="mt-1 text-xs" style={{ color: B2 }}>
+              {f.label}
+            </dt>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 /** Historique d'une inscription : chaque ligne montre les informations d'avant le changement */
 function HistoryPanel({ rsvpId, refreshKey }: { rsvpId: string; refreshKey: string }) {
@@ -326,7 +445,6 @@ function Detail({
     const email = (value.email ?? "").trim();
     if (name.length < 2) return toast.error("Le nom est obligatoire.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast.error("Adresse e-mail invalide.");
-    if (value.guest_count < 1 || value.guest_count > 10) return toast.error("Nombre de participants : entre 1 et 10.");
     setSaving(true);
     try {
       const saved = await updateRsvp(row.id, { ...form, guest_name: name, email });
@@ -420,6 +538,7 @@ function Detail({
           )}
         </div>
 
+        <NotificationsPanel rsvpId={row.id} refreshKey={`${row.updated_at}|${row.email_status}|${row.email_attempts}`} />
         <HistoryPanel rsvpId={row.id} refreshKey={row.updated_at} />
 
         <form onSubmit={save} noValidate className="grid gap-4 sm:grid-cols-2">
@@ -469,17 +588,9 @@ function Detail({
           </div>
           <div>
             <label htmlFor="d-count" className="field-label">
-              Nombre de participants
+              Places <span className="font-normal text-muted-foreground">(selon le statut)</span>
             </label>
-            <input
-              id="d-count"
-              type="number"
-              min={1}
-              max={10}
-              className="field"
-              value={value.guest_count}
-              onChange={(e) => set("guest_count", Number(e.target.value))}
-            />
+            <input id="d-count" className="field" value={value.attending ? seatsFor(value.status) : 0} disabled readOnly />
           </div>
           <div>
             <label htmlFor="d-relationship" className="field-label">
@@ -576,6 +687,15 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     void load();
   }, [load]);
 
+  // Lien direct depuis l'e-mail des organisateurs : /admin?fiche=<identifiant>
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("fiche");
+    if (wanted && rows.some((r) => r.id === wanted)) {
+      setSelectedId(wanted);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [rows]);
+
   const stats = useMemo(() => {
     // Une réservation annulée libère ses places : elle ne compte ni comme présente ni dans le total des personnes
     const present = rows.filter((r) => rowState(r) === "confirmee");
@@ -585,6 +705,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       absent: rows.filter((r) => rowState(r) === "absent").length,
       cancelled: rows.filter((r) => rowState(r) === "annulee").length,
       guests: present.reduce((sum, r) => sum + r.guest_count, 0),
+      // places qu'occupaient les réservations annulées avant leur annulation
+      freed: rows.filter((r) => rowState(r) === "annulee" && r.attending).reduce((sum, r) => sum + r.guest_count, 0),
       sent: rows.filter((r) => r.email_status === "envoye").length,
       failed: rows.filter((r) => r.email_status === "echec").length,
       waiting: rows.filter((r) => r.email_status === "en_attente" || r.email_status === "envoi_en_cours").length,
@@ -651,7 +773,6 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     { label: "Réservations confirmées", value: stats.present, icon: UserCheck },
     { label: "Absents", value: stats.absent, icon: UserX },
     { label: "Réservations annulées", value: stats.cancelled, icon: Ban },
-    { label: "Participants attendus", value: stats.guests, icon: Users },
     { label: "E-mails envoyés", value: stats.sent, icon: CheckCircle2 },
     { label: "Envois en échec", value: stats.failed, icon: AlertTriangle, alert: stats.failed > 0 },
     { label: "Envois en attente", value: stats.waiting, icon: Clock },
@@ -689,8 +810,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-8">
+        <CapacityPanel confirmed={stats.guests} freed={stats.freed} reservations={stats.total} />
+
         {/* Statistiques */}
-        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+        <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
           {cards.map(({ label, value, icon: Icon, alert }) => (
             <li key={label} className="paper-card p-4">
               <Icon className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" style={{ color: alert ? "hsl(0 65% 45%)" : B2 }} />

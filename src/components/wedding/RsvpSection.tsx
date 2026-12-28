@@ -13,7 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { MAX_GUESTS } from "./eventData";
+import { seatsFor } from "./eventData";
 import SectionReveal from "./SectionReveal";
 import RsvpVideoLayer from "./RsvpVideoLayer";
 import { PetalRain, ROUGE, WeddingRings } from "./Ornaments";
@@ -72,7 +72,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
   const [drinkError, setDrinkError] = useState("");
   const [relationshipError, setRelationshipError] = useState("");
   const [attendingError, setAttendingError] = useState("");
-  const [guestCount, setGuestCount] = useState(1);
   const [ticketToken, setTicketToken] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [mode, setMode] = useState<Mode>("new");
@@ -108,7 +107,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
     setBeerPreference("");
     setRelationship(g.relationship ?? "");
     setAttending(g.attending ? "yes" : "no");
-    setGuestCount(g.attending ? g.guest_count : 1);
     setMessage(g.message ?? "");
     clearErrors();
   }
@@ -137,7 +135,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
     setRelationship("");
     setAttending(null);
     setMessage("");
-    setGuestCount(1);
     setTicketToken("");
     setLookupEmail("");
     setLookupError("");
@@ -230,7 +227,9 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
     if (!g) setSaved({ ...saved, reservation_status: "annulee", cancelled_at: result.cancelled_at });
     setMode("cancelled");
     setSubmitted(false);
-    toast.success("Votre réservation a bien été annulée.");
+    toast.success("Votre réservation a bien été annulée. Un e-mail de confirmation vous est envoyé.", { duration: 7000 });
+    // Envoi des notifications d'annulation (invité et organisateurs), une seule fois
+    if (result.result === "cancelled") void requestTicketEmail(saved.token);
     scrollToCard();
   }
 
@@ -252,7 +251,7 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
         drink_preference: saved.drink_preference ?? "",
         relationship: saved.relationship ?? "",
         attending: saved.attending,
-        guest_count: saved.attending ? saved.guest_count : 1,
+        guest_count: seatsFor(saved.status),
         message: saved.message ?? undefined,
       },
       true,
@@ -288,10 +287,16 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
     }
     if (result.result === "error") {
       setSubmitting(false);
+      const left = /(\d+) place\(s\) restante/.exec(result.error);
       toast.error(
-        /closes/i.test(result.error)
-          ? "Les inscriptions sont closes : la réservation ne peut plus être réactivée."
-          : "Une erreur est survenue. Veuillez réessayer.",
+        /places disponibles insuffisant/i.test(result.error)
+          ? left && Number(left[1]) > 0
+            ? `Le nombre de places disponibles est insuffisant : il ne reste que ${left[1]} place${Number(left[1]) > 1 ? "s" : ""}, alors que votre réponse en demande ${seatsFor(payload.status)}.`
+            : "Le nombre de places disponibles est insuffisant : l'événement est complet. Votre réponse n'a pas pu être enregistrée."
+          : /closes/i.test(result.error)
+            ? "Les inscriptions sont closes : la réservation ne peut plus être réactivée."
+            : "Une erreur est survenue. Veuillez réessayer.",
+        { duration: 9000 },
       );
       return;
     }
@@ -404,7 +409,8 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
       drink_preference: effectiveDrink,
       relationship: relationship.trim(),
       attending: attending === "yes",
-      guest_count: attending === "yes" ? guestCount : 1,
+      // indicatif : les places sont recalculées par la base selon le statut
+      guest_count: seatsFor(status.trim()),
       message: message.trim() || undefined,
     };
 
@@ -417,7 +423,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
         payload.drink_preference === (saved.drink_preference ?? "") &&
         payload.relationship === (saved.relationship ?? "") &&
         payload.attending === saved.attending &&
-        (!payload.attending || payload.guest_count === saved.guest_count) &&
         (payload.message ?? "") === (saved.message ?? "");
       if (unchanged) {
         toast.info("Aucune modification détectée : votre inscription reste inchangée.");
@@ -711,8 +716,6 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
                     onChange={(e) => {
                       setStatus(e.target.value);
                       setStatusError("");
-                      // un couple vient à deux par défaut
-                      setGuestCount(e.target.value === "M. & Mme" ? 2 : 1);
                     }}
                     className="field"
                   >
@@ -943,25 +946,22 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
                 {errorText(attendingError)}
               </fieldset>
 
-              {attending === "yes" && (
-                <div>
-                  <label htmlFor="guest_count" className="field-label">
-                    Nombre de personnes{" "}
-                    <span className="font-normal text-muted-foreground">(vous compris)</span>
-                  </label>
-                  <select
-                    id="guest_count"
-                    value={guestCount}
-                    onChange={(e) => setGuestCount(Number(e.target.value))}
-                    className="field"
-                  >
-                    {Array.from({ length: MAX_GUESTS }, (_, i) => i + 1).map((n) => (
-                      <option key={n} value={n}>
-                        {n} {n > 1 ? "personnes" : "personne"}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {attending === "yes" && status && (
+                <p
+                  className="rounded-xl px-4 py-3 text-sm"
+                  style={{ background: "hsl(var(--bleu-ciel))", color: "hsl(var(--bleu-1))" }}
+                  data-testid="rsvp-seats"
+                >
+                  {seatsFor(status) === 2 ? (
+                    <>
+                      <strong className="font-semibold">2 places</strong> vous sont réservées (M. & Mme).
+                    </>
+                  ) : (
+                    <>
+                      <strong className="font-semibold">1 place</strong> vous est réservée.
+                    </>
+                  )}
+                </p>
               )}
 
               <div>

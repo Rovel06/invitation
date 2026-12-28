@@ -1,8 +1,14 @@
-// Supabase Edge Function : envoi du billet d'invitation par e-mail.
+// Supabase Edge Function : envoi de toutes les notifications RSVP par e-mail.
+//
+// La base crée les notifications (table rsvp_notifications) à chaque
+// inscription, modification, annulation ou réactivation faite par un invité.
+// Cette fonction les envoie une seule fois et consigne le résultat.
 //
 // Appels acceptés (POST, JSON) :
-//   { token: "<ticket_token>" }  -> appelé par le site juste après un RSVP
-//   { id: "<rsvp id>" }          -> renvoi depuis l'administration (JWT admin requis)
+//   { token: "<ticket_token>" }  -> appelé par le site après une opération de l'invité :
+//                                   envoie les notifications en attente de cette inscription
+//   { id: "<rsvp id>" }          -> administration (JWT admin requis) : relance les envois
+//                                   en attente ou en échec, sinon renvoie le billet
 //   { check: true }              -> diagnostic de la configuration (JWT admin requis)
 //
 // Secrets à définir (Edge Functions > Secrets) :
@@ -12,6 +18,8 @@
 //     MAIL_FROM_EMAIL     adresse d'expédition validée dans Brevo (facultatif, voir DEFAULT_FROM_EMAIL)
 //     MAIL_FROM_NAME      nom affiché (facultatif, voir DEFAULT_FROM_NAME)
 //     MAIL_REPLY_TO       adresse de réponse (facultatif, par défaut l'adresse d'expédition)
+//     ORGANIZER_EMAIL     destinataire des notifications aux organisateurs
+//                         (facultatif, par défaut l'adresse d'expédition)
 //   Ou envoi par Gmail :
 //     GMAIL_USER          adresse Gmail expéditrice
 //     GMAIL_APP_PASSWORD  mot de passe d'application Google (16 caractères)
@@ -31,14 +39,16 @@ const CORS = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Délai minimal entre deux envois déclenchés par le site public */
-const PUBLIC_COOLDOWN_MS = 2 * 60 * 1000;
-/** Nombre maximal d'envois déclenchés par le site public pour une inscription */
-const PUBLIC_MAX_ATTEMPTS = 6;
+/** Nombre maximal de notifications envoyées par heure pour une même inscription (appels publics) */
+const HOURLY_LIMIT = 20;
+/** Un envoi resté "en cours" plus longtemps que cela est considéré comme interrompu */
+const STUCK_MS = 5 * 60 * 1000;
 
 // Informations de l'événement (identiques à celles du site : src/components/wedding/eventData.ts)
 const COUPLE = "Ariane Dora & Ghislain";
 const THEME = "Amour et Tradition";
+const CAPACITY = 150;
+const RSVP_DEADLINE = "1er mai 2027";
 /** Expéditeur par défaut (une adresse n'est pas un secret, la clé API si) */
 const DEFAULT_FROM_EMAIL = "mariage.arianeghislain@gmail.com";
 const DEFAULT_FROM_NAME = "Ariane & Ghislain";
@@ -50,19 +60,43 @@ const EVENTS = [
   { title: "Soirée", when: "Samedi 3 juillet 2027 · 20h", where: "Salle de fête de Kamthe Hôtel" },
 ];
 
-type Row = {
-  id: string;
+type Guest = {
   status: string | null;
   guest_name: string;
   email: string | null;
+  phone_number?: string | null;
+  drink_preference?: string | null;
+  relationship?: string | null;
   attending: boolean;
   guest_count: number;
+  message?: string | null;
+  reservation_status?: string | null;
+};
+
+type Row = Guest & {
+  id: string;
   ticket_token: string;
   email_status: string;
   email_attempts: number;
-  email_last_attempt_at: string | null;
-  reservation_status?: string | null;
 };
+
+type Change = { label: string; before: string | null; after: string | null };
+type EventKind = "inscription" | "modification" | "annulation" | "reactivation" | "renvoi";
+
+type Notification = {
+  id: string;
+  rsvp_id: string;
+  event: EventKind;
+  audience: "invite" | "organisateur";
+  recipient: string | null;
+  details: { guest?: Guest; changes?: Change[]; at?: string } | null;
+  status: string;
+  attempts: number;
+  created_at: string;
+  last_attempt_at: string | null;
+};
+
+type Mail = { subject: string; html: string; text: string };
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -70,8 +104,23 @@ const json = (body: unknown, status = 200) =>
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 
-function reference(token: string) {
-  return token.replace(/-/g, "").slice(0, 8).toUpperCase();
+const reference = (token: string) => token.replace(/-/g, "").slice(0, 8).toUpperCase();
+const fullName = (g: Guest) => `${g.status ? `${g.status} ` : ""}${g.guest_name}`;
+const seats = (g: Guest) => (g.attending && g.reservation_status !== "annulee" ? g.guest_count : 0);
+const places = (n: number) => `${n} place${n > 1 ? "s" : ""}`;
+const dash = (v: string | null | undefined) => (v === null || v === undefined || v === "" ? "-" : v);
+
+/** Date et heure au Cameroun, en français */
+function fmtDate(iso?: string) {
+  const d = iso ? new Date(iso) : new Date();
+  return new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Africa/Douala",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
 }
 
 /** Traduit une réponse d'erreur de Brevo en message clair pour l'administration */
@@ -98,77 +147,202 @@ function brevoError(status: number, detail: string, sender: string) {
   return `Brevo a refusé l'envoi (${status}${code ? ` ${code}` : ""}) : ${message}`;
 }
 
-function buildEmail(row: Row, ticketUrl: string) {
-  const name = esc(`${row.status ? `${row.status} ` : ""}${row.guest_name}`);
-  const navy = "#18264E";
-  const b1 = "#0644A7";
-  const b2 = "#2375B1";
-  const ciel = "#EAF5FC";
-  const gold = "#C9A13B";
-  const red = "#D7263D";
+/* ------------------------------------------------------------------ */
+/* Modèles d'e-mails                                                   */
+/* ------------------------------------------------------------------ */
 
-  const header = `
-    <tr><td style="background:${navy};padding:36px 24px;text-align:center;border-radius:20px 20px 0 0">
-      <div style="font:600 11px/1 Arial,sans-serif;letter-spacing:4px;color:#A0CFED;text-transform:uppercase">${THEME}</div>
-      <div style="font:italic 34px/1.2 Georgia,'Times New Roman',serif;color:#ffffff;margin-top:14px">${COUPLE}</div>
-      <div style="font:600 11px/1 Arial,sans-serif;letter-spacing:3px;color:${gold};margin-top:14px">26 JUIN &amp; 3 JUILLET 2027 · DSCHANG &amp; YAOUNDÉ</div>
-    </td></tr>`;
+const NAVY = "#18264E";
+const B1 = "#0644A7";
+const B2 = "#2375B1";
+const CIEL = "#EAF5FC";
+const GOLD = "#C9A13B";
+const RED = "#D7263D";
 
-  if (!row.attending) {
-    const html = `<!doctype html><html lang="fr"><body style="margin:0;background:${ciel};padding:24px 12px">
-      <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:20px;border-collapse:separate">
-        ${header}
-        <tr><td style="padding:32px 28px;font:15px/1.6 Arial,sans-serif;color:${b1};text-align:center">
-          <p style="margin:0 0 12px">Bonjour ${name},</p>
-          <p style="margin:0 0 12px">Nous avons bien reçu votre réponse. Vous nous manquerez, et vous serez présent(e) dans nos pensées en ce jour si précieux.</p>
-          <p style="margin:18px 0 0;font:italic 20px Georgia,serif;color:${b2}">Avec tout notre amour <span style="color:${red}">&#10084;</span></p>
-        </td></tr>
-      </table></body></html>`;
-    return {
-      subject: `Merci pour votre réponse - ${COUPLE}`,
-      html,
-      text: `Bonjour ${row.guest_name},\n\nNous avons bien reçu votre réponse. Vous serez présent(e) dans nos pensées.\n\nAvec tout notre amour,\n${COUPLE}`,
-    };
-  }
+const P = `margin:0 0 12px`;
+const signature = `<tr><td style="padding:18px 28px 30px;text-align:center;font:italic 18px Georgia,serif;color:${B2}">Avec tout notre amour <span style="color:${RED}">&#10084;</span></td></tr>`;
 
-  const rows = EVENTS.map(
+function layout(body: string) {
+  return `<!doctype html><html lang="fr"><body style="margin:0;background:${CIEL};padding:24px 12px">
+    <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:20px;border-collapse:separate">
+      <tr><td style="background:${NAVY};padding:36px 24px;text-align:center;border-radius:20px 20px 0 0">
+        <div style="font:600 11px/1 Arial,sans-serif;letter-spacing:4px;color:#A0CFED;text-transform:uppercase">${THEME}</div>
+        <div style="font:italic 34px/1.2 Georgia,'Times New Roman',serif;color:#ffffff;margin-top:14px">${COUPLE}</div>
+        <div style="font:600 11px/1 Arial,sans-serif;letter-spacing:3px;color:${GOLD};margin-top:14px">26 JUIN &amp; 3 JUILLET 2027 · DSCHANG &amp; YAOUNDÉ</div>
+      </td></tr>
+      ${body}
+    </table></body></html>`;
+}
+
+const intro = (html: string) =>
+  `<tr><td style="padding:30px 28px 8px;font:15px/1.6 Arial,sans-serif;color:${B1};text-align:center">${html}</td></tr>`;
+
+const button = (url: string, label: string) =>
+  `<a href="${url}" style="display:inline-block;background:${NAVY};color:#fff;text-decoration:none;font:600 14px Arial,sans-serif;padding:14px 26px;border-radius:999px">${label}</a>`;
+
+/** Tableau à deux colonnes (libellé, valeur) */
+function table(rows: [string, string][]) {
+  return `<table role="presentation" width="100%" style="border-collapse:collapse">${rows
+    .map(
+      ([k, v]) => `<tr>
+      <td style="padding:8px 10px 8px 0;border-bottom:1px solid #D6ECFA;font:13px/1.4 Arial,sans-serif;color:${B2};vertical-align:top;width:42%">${esc(k)}</td>
+      <td style="padding:8px 0;border-bottom:1px solid #D6ECFA;font:600 14px/1.4 Arial,sans-serif;color:${B1};word-break:break-word">${esc(v)}</td>
+    </tr>`,
+    )
+    .join("")}</table>`;
+}
+
+function changesBlock(changes: Change[]) {
+  if (!changes.length) return { html: "", text: "" };
+  const html = `<tr><td style="padding:10px 28px 4px">
+    <div style="font:600 11px/1 Arial,sans-serif;letter-spacing:2px;color:${B2};text-transform:uppercase;margin-bottom:6px">Changements effectués</div>
+    ${table(changes.map((c) => [c.label, `${dash(c.before)}  →  ${dash(c.after)}`]))}
+  </td></tr>`;
+  const text = `Changements effectués :\n${changes.map((c) => `- ${c.label} : ${dash(c.before)} -> ${dash(c.after)}`).join("\n")}\n\n`;
+  return { html, text };
+}
+
+function ticketBlock(g: Guest, token: string, ticketUrl: string) {
+  const name = esc(fullName(g));
+  const programme = EVENTS.map(
     (e) => `<tr>
-      <td style="padding:10px 0;border-bottom:1px solid #D6ECFA;font:600 14px/1.4 Arial,sans-serif;color:${b1}">${e.title}
-        <div style="font:13px/1.4 Arial,sans-serif;color:${b2}">${e.where}</div></td>
-      <td style="padding:10px 0;border-bottom:1px solid #D6ECFA;font:13px/1.4 Arial,sans-serif;color:${b2};text-align:right;white-space:nowrap">${e.when}</td>
+      <td style="padding:10px 0;border-bottom:1px solid #D6ECFA;font:600 14px/1.4 Arial,sans-serif;color:${B1}">${e.title}
+        <div style="font:13px/1.4 Arial,sans-serif;color:${B2}">${e.where}</div></td>
+      <td style="padding:10px 0;border-bottom:1px solid #D6ECFA;font:13px/1.4 Arial,sans-serif;color:${B2};text-align:right;white-space:nowrap">${e.when}</td>
     </tr>`,
   ).join("");
-
-  const html = `<!doctype html><html lang="fr"><body style="margin:0;background:${ciel};padding:24px 12px">
-    <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:20px;border-collapse:separate">
-      ${header}
-      <tr><td style="padding:30px 28px 8px;font:15px/1.6 Arial,sans-serif;color:${b1};text-align:center">
-        <p style="margin:0 0 10px">Bonjour ${name},</p>
-        <p style="margin:0">Merci d'avoir confirmé votre présence ! Voici votre billet d'invitation personnel.</p>
-      </td></tr>
-      <tr><td style="padding:18px 28px">
-        <table role="presentation" width="100%" style="border:1px solid #A0CFED;border-radius:16px;border-collapse:separate;background:${ciel}">
+  return `<tr><td style="padding:18px 28px">
+        <table role="presentation" width="100%" style="border:1px solid #A0CFED;border-radius:16px;border-collapse:separate;background:${CIEL}">
           <tr><td style="padding:20px 22px;text-align:center">
-            <div style="font:600 10px/1 Arial,sans-serif;letter-spacing:3px;color:${b2};text-transform:uppercase">Billet d'invitation</div>
-            <div style="font:italic 26px/1.3 Georgia,serif;color:${b1};margin-top:10px">${name}</div>
-            <div style="font:13px/1.5 Arial,sans-serif;color:${b2};margin-top:6px">${row.guest_count} personne${row.guest_count > 1 ? "s" : ""} · Réf. ${reference(row.ticket_token)}</div>
+            <div style="font:600 10px/1 Arial,sans-serif;letter-spacing:3px;color:${B2};text-transform:uppercase">Billet d'invitation</div>
+            <div style="font:italic 26px/1.3 Georgia,serif;color:${B1};margin-top:10px">${name}</div>
+            <div style="font:13px/1.5 Arial,sans-serif;color:${B2};margin-top:6px">${places(g.guest_count)} · Réf. ${reference(token)}</div>
           </td></tr>
         </table>
       </td></tr>
-      <tr><td style="padding:4px 28px 8px"><table role="presentation" width="100%" style="border-collapse:collapse">${rows}</table></td></tr>
+      <tr><td style="padding:4px 28px 8px"><table role="presentation" width="100%" style="border-collapse:collapse">${programme}</table></td></tr>
       <tr><td style="padding:22px 28px 10px;text-align:center">
-        <a href="${ticketUrl}" style="display:inline-block;background:${navy};color:#fff;text-decoration:none;font:600 14px Arial,sans-serif;padding:14px 26px;border-radius:999px">Voir et télécharger mon billet (PDF)</a>
-        <p style="font:12px/1.5 Arial,sans-serif;color:${b2};margin:14px 0 0">Présentez ce billet (sur téléphone ou imprimé) à votre arrivée.<br>Ce lien vous est personnel : merci de ne pas le partager.</p>
-      </td></tr>
-      <tr><td style="padding:18px 28px 30px;text-align:center;font:italic 18px Georgia,serif;color:${b2}">Avec tout notre amour <span style="color:${red}">&#10084;</span></td></tr>
-    </table></body></html>`;
+        ${button(ticketUrl, "Voir et télécharger mon billet (PDF)")}
+        <p style="font:12px/1.5 Arial,sans-serif;color:${B2};margin:14px 0 0">Présentez ce billet (sur téléphone ou imprimé) à votre arrivée.<br>Ce lien vous est personnel : merci de ne pas le partager.</p>
+      </td></tr>`;
+}
 
+const programmeText = () => EVENTS.map((e) => `- ${e.title} : ${e.when}, ${e.where}`).join("\n");
+
+/** E-mail destiné à l'invité */
+function guestMail(event: EventKind, g: Guest, changes: Change[], token: string, siteUrl: string): Mail {
+  const name = esc(fullName(g));
+  const ticketUrl = `${siteUrl}/billet/${token}`;
+  const rsvpUrl = `${siteUrl}/reponse`;
+  const ch = changesBlock(changes);
+
+  if (event === "annulation") {
+    return {
+      subject: `Confirmation d'annulation de votre réservation - ${THEME}`,
+      html: layout(`${intro(`
+          <p style="${P}">Bonjour ${name},</p>
+          <p style="${P}">Nous vous confirmons que votre réservation pour notre mariage, placé sous le thème « ${THEME} », a bien été annulée. Votre billet d'invitation n'est plus valable.</p>
+          <p style="${P}">Nous comprenons parfaitement et vous remercions de nous avoir prévenus. Vous resterez présent(e) dans nos pensées en ce jour si précieux.</p>
+          <p style="margin:0">Si vos plans venaient à changer, vous pouvez réactiver votre réservation jusqu'au ${RSVP_DEADLINE}, avec votre adresse e-mail :</p>`)}
+        <tr><td style="padding:18px 28px 6px;text-align:center">${button(rsvpUrl, "Réactiver ma réservation")}</td></tr>
+        ${signature}`),
+      text: `Bonjour ${fullName(g)},\n\nNous vous confirmons que votre réservation pour notre mariage, placé sous le thème « ${THEME} », a bien été annulée. Votre billet d'invitation n'est plus valable.\n\nNous comprenons parfaitement et vous remercions de nous avoir prévenus. Vous resterez présent(e) dans nos pensées.\n\nSi vos plans venaient à changer, vous pouvez réactiver votre réservation jusqu'au ${RSVP_DEADLINE} : ${rsvpUrl}\n\nAvec tout notre amour,\n${COUPLE}`,
+    };
+  }
+
+  if (!g.attending) {
+    const updated = event === "modification";
+    return {
+      subject: updated ? `Votre réponse a été mise à jour - ${THEME}` : `Merci pour votre réponse - ${COUPLE}`,
+      html: layout(`${intro(`
+          <p style="${P}">Bonjour ${name},</p>
+          <p style="${P}">${updated ? "Votre réponse a bien été mise à jour : nous avons noté que vous ne pourrez pas être présent(e)." : "Nous avons bien reçu votre réponse."} Vous nous manquerez, et vous serez présent(e) dans nos pensées en ce jour si précieux.</p>`)}
+        ${ch.html}
+        ${signature}`),
+      text: `Bonjour ${fullName(g)},\n\n${updated ? "Votre réponse a bien été mise à jour : nous avons noté que vous ne pourrez pas être présent(e)." : "Nous avons bien reçu votre réponse."} Vous serez présent(e) dans nos pensées.\n\n${ch.text}Avec tout notre amour,\n${COUPLE}`,
+    };
+  }
+
+  const lead =
+    event === "modification"
+      ? "Vos modifications ont bien été enregistrées. Voici votre billet d'invitation mis à jour."
+      : event === "reactivation"
+        ? "Quelle joie de vous compter de nouveau parmi nous ! Votre réservation est réactivée : voici votre billet d'invitation."
+        : event === "renvoi"
+          ? "Voici de nouveau votre billet d'invitation personnel."
+          : "Merci d'avoir confirmé votre présence ! Voici votre billet d'invitation personnel.";
+  const subject =
+    event === "modification"
+      ? `Votre réponse a été mise à jour - ${THEME}`
+      : event === "reactivation"
+        ? `Votre réservation est réactivée - ${THEME}`
+        : `Votre billet d'invitation - ${COUPLE}`;
   return {
-    subject: `Votre billet d'invitation - ${COUPLE}`,
-    html,
-    text: `Bonjour ${row.guest_name},\n\nMerci d'avoir confirmé votre présence ! Votre billet d'invitation (${row.guest_count} personne(s), réf. ${reference(row.ticket_token)}) :\n${ticketUrl}\n\n${EVENTS.map((e) => `- ${e.title} : ${e.when}, ${e.where}`).join("\n")}\n\nAvec tout notre amour,\n${COUPLE}`,
+    subject,
+    html: layout(`${intro(`<p style="margin:0 0 10px">Bonjour ${name},</p><p style="margin:0">${lead}</p>`)}
+      ${ch.html}
+      ${ticketBlock(g, token, ticketUrl)}
+      ${signature}`),
+    text: `Bonjour ${fullName(g)},\n\n${lead}\n\n${ch.text}Votre billet (${places(g.guest_count)}, réf. ${reference(token)}) :\n${ticketUrl}\n\n${programmeText()}\n\nAvec tout notre amour,\n${COUPLE}`,
   };
 }
+
+/** E-mail destiné aux organisateurs */
+function organizerMail(
+  event: EventKind,
+  g: Guest,
+  changes: Change[],
+  at: string | undefined,
+  adminUrl: string,
+  capacity: { confirmed: number; reservations: number } | null,
+): Mail {
+  const who = fullName(g);
+  const title =
+    event === "modification"
+      ? "Mise à jour RSVP"
+      : event === "annulation"
+        ? "Annulation RSVP"
+        : event === "reactivation"
+          ? "Réactivation RSVP"
+          : "Nouvelle confirmation RSVP";
+  const lead =
+    event === "modification"
+      ? "Un invité vient de modifier sa réponse."
+      : event === "annulation"
+        ? "Un invité vient d'annuler sa réservation. Ses places sont libérées."
+        : event === "reactivation"
+          ? "Un invité vient de réactiver sa réservation."
+          : "Un invité vient de répondre à l'invitation.";
+  const participation =
+    g.reservation_status === "annulee" ? "Réservation annulée" : g.attending ? "Présent(e)" : "Absent(e)";
+  const rows: [string, string][] = [
+    ["Nom et prénom", who],
+    ["Adresse e-mail", dash(g.email)],
+    ["Numéro de téléphone", dash(g.phone_number)],
+    ["Statut de participation", participation],
+    ["Places réservées", String(seats(g))],
+    ["Relation avec le couple", dash(g.relationship)],
+    ["Boisson souhaitée", dash(g.drink_preference)],
+    ["Message aux mariés", dash(g.message)],
+    ["Date et heure", fmtDate(at)],
+  ];
+  const ch = changesBlock(changes);
+  const cap = capacity
+    ? `Places confirmées : ${capacity.confirmed} sur ${CAPACITY} · ${Math.max(CAPACITY - capacity.confirmed, 0)} disponibles · ${capacity.reservations} réservations enregistrées`
+    : "";
+  return {
+    subject: `${title} - ${who}`,
+    html: layout(`${intro(`<p style="margin:0 0 6px;font:600 17px/1.4 Arial,sans-serif">${esc(title)}</p><p style="margin:0">${lead}</p>`)}
+      <tr><td style="padding:16px 28px 4px">${table(rows)}</td></tr>
+      ${ch.html}
+      ${cap ? `<tr><td style="padding:14px 28px 0;font:13px/1.5 Arial,sans-serif;color:${B2};text-align:center">${esc(cap)}</td></tr>` : ""}
+      <tr><td style="padding:22px 28px 30px;text-align:center">${button(adminUrl, "Ouvrir la fiche dans l'administration")}</td></tr>`),
+    text: `${title} - ${who}\n${lead}\n\n${rows.map(([k, v]) => `${k} : ${v}`).join("\n")}\n\n${ch.text}${cap ? `${cap}\n\n` : ""}Fiche dans l'administration : ${adminUrl}`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Traitement                                                          */
+/* ------------------------------------------------------------------ */
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -186,6 +360,7 @@ Deno.serve(async (req) => {
   const fromName = Deno.env.get("MAIL_FROM_NAME")?.trim() || DEFAULT_FROM_NAME;
   const fromEmail = (Deno.env.get("MAIL_FROM_EMAIL")?.trim() || DEFAULT_FROM_EMAIL).toLowerCase();
   const replyTo = Deno.env.get("MAIL_REPLY_TO")?.trim() || fromEmail;
+  const organizerEmail = (Deno.env.get("ORGANIZER_EMAIL")?.trim() || fromEmail).toLowerCase();
   const siteUrl = (Deno.env.get("SITE_URL") ?? "").replace(/\/+$/, "");
   if (!url || !serviceKey || !anonKey) return json({ error: "Configuration Supabase manquante" }, 500);
 
@@ -198,7 +373,7 @@ Deno.serve(async (req) => {
 
   const db = createClient(url, serviceKey, { auth: { persistSession: false } });
   const columns =
-    "id,status,guest_name,email,attending,guest_count,ticket_token,email_status,email_attempts,email_last_attempt_at,reservation_status";
+    "id,status,guest_name,email,phone_number,drink_preference,relationship,attending,guest_count,message,ticket_token,email_status,email_attempts,reservation_status";
   let row: Row | null = null;
   let fromAdmin = false;
 
@@ -231,6 +406,7 @@ Deno.serve(async (req) => {
       sender: useBrevo ? fromEmail : useGmail ? gmailUser : useResend ? from : null,
       senderName: fromName,
       replyTo: useBrevo ? replyTo : null,
+      organizer: organizerEmail,
     };
     const problems: string[] = [];
     if (!siteUrl) problems.push("Secret SITE_URL manquant");
@@ -255,7 +431,7 @@ Deno.serve(async (req) => {
   }
 
   if (body.id) {
-    // Renvoi depuis l'administration : l'appelant doit être un administrateur
+    // Administration : l'appelant doit être un administrateur
     if (!UUID.test(body.id)) return json({ error: "Identifiant invalide" }, 400);
     const denied = await requireAdmin();
     if (denied) return denied;
@@ -270,54 +446,45 @@ Deno.serve(async (req) => {
   }
 
   if (!row) return json({ error: "Inscription introuvable" }, 404);
-  if (!row.email) return json({ error: "Aucune adresse e-mail pour cette inscription" }, 422);
-  // Réservation annulée : aucun billet ne part tant qu'elle n'est pas réactivée
-  if (row.reservation_status === "annulee") {
-    return json({ status: row.email_status, skipped: "annulée", error: "Réservation annulée : aucun billet n'est envoyé tant qu'elle n'est pas réactivée" }, 409);
-  }
+  const current: Row = row;
+  const cancelled = current.reservation_status === "annulee";
 
-  // Protection anti-abus pour les appels publics
-  if (!fromAdmin) {
-    // Déjà envoyé : seul un renvoi depuis l'administration peut le réexpédier
-    // (une nouvelle réponse au formulaire remet le statut à "en_attente")
-    if (row.email_status === "envoye") return json({ status: "envoye", skipped: "déjà envoyé" });
-    const last = row.email_last_attempt_at ? Date.parse(row.email_last_attempt_at) : 0;
-    if (Date.now() - last < PUBLIC_COOLDOWN_MS && row.email_status !== "en_attente") {
-      return json({ status: row.email_status, skipped: "délai" });
+  // Notifications à traiter : en attente pour le site ; l'administration relance aussi les échecs
+  const { data: listed } = await db
+    .from("rsvp_notifications")
+    .select("id,rsvp_id,event,audience,recipient,details,status,attempts,created_at,last_attempt_at")
+    .eq("rsvp_id", current.id)
+    .in("status", fromAdmin ? ["en_attente", "echec", "envoi_en_cours"] : ["en_attente"])
+    .order("created_at", { ascending: true });
+  let queue = ((listed ?? []) as Notification[]).filter(
+    (n) => n.status !== "envoi_en_cours" || Date.now() - Date.parse(n.last_attempt_at ?? n.created_at) > STUCK_MS,
+  );
+
+  if (fromAdmin && queue.length === 0) {
+    // Rien à relancer : l'administration demande un nouvel envoi du billet
+    if (cancelled) {
+      return json({ status: current.email_status, error: "Réservation annulée : aucun billet n'est envoyé tant qu'elle n'est pas réactivée" }, 409);
     }
-    if (row.email_attempts >= PUBLIC_MAX_ATTEMPTS) {
-      return json({ error: "Nombre maximal d'envois atteint" }, 429);
-    }
+    if (!current.email) return json({ error: "Aucune adresse e-mail pour cette inscription" }, 422);
+    const { data: created } = await db
+      .from("rsvp_notifications")
+      .insert({ rsvp_id: current.id, event: "renvoi", audience: "invite", recipient: current.email, details: { guest: current, changes: [], at: new Date().toISOString() } })
+      .select("id,rsvp_id,event,audience,recipient,details,status,attempts,created_at,last_attempt_at")
+      .single();
+    if (!created) return json({ error: "Impossible d'enregistrer la demande d'envoi" }, 500);
+    queue = [created as Notification];
   }
 
-  const fail = async (message: string, code = 502) => {
-    await db
-      .from("rsvp_responses")
-      .update({ email_status: "echec", email_error: message.slice(0, 500) })
-      .eq("id", row!.id);
-    return json({ status: "echec", error: message }, code);
-  };
+  if (queue.length === 0) return json({ status: current.email_status, skipped: "rien à envoyer" });
 
-  // Réservation atomique de l'envoi : si deux appels arrivent en même temps
-  // (double clic, deux onglets), un seul passe et l'autre est ignoré.
-  const { data: claimed } = await db
-    .from("rsvp_responses")
-    .update({
-      email_status: "envoi_en_cours",
-      email_attempts: row.email_attempts + 1,
-      email_last_attempt_at: new Date().toISOString(),
-    })
-    .eq("id", row.id)
-    .eq("email_attempts", row.email_attempts)
-    .select("id");
-  if (!claimed?.length) return json({ status: "envoi_en_cours", skipped: "envoi déjà en cours" });
+  const configError = !siteUrl
+    ? "Service d'e-mail non configuré : secret SITE_URL manquant"
+    : !(useBrevo || useGmail || useResend)
+      ? "Service d'e-mail non configuré : secret BREVO_API_KEY manquant"
+      : null;
 
-  if (!siteUrl || !(useBrevo || useGmail || useResend)) {
-    return fail("Service d'e-mail non configuré : secrets SITE_URL et BREVO_API_KEY requis", 500);
-  }
-
-  const mail = buildEmail(row, `${siteUrl}/billet/${row.ticket_token}`);
-  try {
+  /** Envoi d'un e-mail par le service configuré ; lève une erreur lisible en cas d'échec */
+  const send = async (to: string, toName: string, mail: Mail) => {
     if (useBrevo) {
       const res = await fetch(`${BREVO_API}/smtp/email`, {
         method: "POST",
@@ -325,53 +492,142 @@ Deno.serve(async (req) => {
         body: JSON.stringify({
           sender: { name: fromName, email: fromEmail },
           replyTo: { name: fromName, email: replyTo },
-          to: [{ email: row.email, name: row.guest_name }],
+          to: [{ email: to, name: toName }],
           subject: mail.subject,
           htmlContent: mail.html,
           textContent: mail.text,
-          tags: ["billet-mariage"],
+          tags: ["rsvp-mariage"],
         }),
       });
-      if (!res.ok) return fail(brevoError(res.status, await res.text(), fromEmail));
-    } else if (useGmail) {
-      const transport = nodemailer.createTransport({
-        host: "smtp.gmail.com",
-        port: 465,
-        secure: true,
-        auth: { user: gmailUser, pass: gmailPassword },
-        connectionTimeout: 15000,
-        socketTimeout: 20000,
-      });
-      await transport.sendMail({
-        from: { name: fromName, address: gmailUser as string },
-        to: row.email,
-        subject: mail.subject,
-        html: mail.html,
-        text: mail.text,
-      });
-    } else {
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to: [row.email], subject: mail.subject, html: mail.html, text: mail.text }),
-      });
-      if (!res.ok) {
-        const detail = await res.text();
-        return fail(`Envoi refusé (${res.status}) : ${detail}`);
+      if (!res.ok) throw new Error(brevoError(res.status, await res.text(), fromEmail));
+      return;
+    }
+    if (useGmail) {
+      try {
+        const transport = nodemailer.createTransport({
+          host: "smtp.gmail.com",
+          port: 465,
+          secure: true,
+          auth: { user: gmailUser, pass: gmailPassword },
+          connectionTimeout: 15000,
+          socketTimeout: 20000,
+        });
+        await transport.sendMail({
+          from: { name: fromName, address: gmailUser as string },
+          to,
+          subject: mail.subject,
+          html: mail.html,
+          text: mail.text,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (/Invalid login|Username and Password not accepted|\b535\b/i.test(message)) {
+          throw new Error("Gmail a refusé la connexion : vérifiez GMAIL_USER et le mot de passe d'application");
+        }
+        throw err;
       }
+      return;
     }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (/Invalid login|Username and Password not accepted|\b535\b/i.test(message)) {
-      return fail("Gmail a refusé la connexion : vérifiez GMAIL_USER et le mot de passe d'application");
-    }
-    return fail(`Erreur d'envoi : ${message}`);
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [to], subject: mail.subject, html: mail.html, text: mail.text }),
+    });
+    if (!res.ok) throw new Error(`Envoi refusé (${res.status}) : ${await res.text()}`);
+  };
+
+  // Garde-fou contre les abus : nombre d'e-mails déjà partis pour cette inscription dans l'heure
+  let sentLastHour = 0;
+  if (!fromAdmin) {
+    const { data: recent } = await db
+      .from("rsvp_notifications")
+      .select("id")
+      .eq("rsvp_id", current.id)
+      .eq("status", "envoye")
+      .gte("sent_at", new Date(Date.now() - 3600 * 1000).toISOString());
+    sentLastHour = (recent ?? []).length;
   }
 
-  await db
-    .from("rsvp_responses")
-    .update({ email_status: "envoye", email_sent_at: new Date().toISOString(), email_error: null })
-    .eq("id", row.id);
+  // État de la capacité, pour l'e-mail des organisateurs (une seule lecture)
+  let capacity: { confirmed: number; reservations: number } | null = null;
+  if (queue.some((n) => n.audience === "organisateur")) {
+    const { data: all } = await db.from("rsvp_responses").select("attending,guest_count,reservation_status");
+    if (all) {
+      const list = all as { attending: boolean; guest_count: number; reservation_status: string | null }[];
+      capacity = {
+        confirmed: list.reduce((sum, r) => sum + (r.attending && r.reservation_status !== "annulee" ? r.guest_count : 0), 0),
+        reservations: list.length,
+      };
+    }
+  }
 
-  return json({ status: "envoye" });
+  const results: { event: string; audience: string; status: string; error?: string }[] = [];
+  /** Résultat du dernier e-mail de billet ou de confirmation adressé à l'invité */
+  let guestOutcome: { ok: boolean; error?: string } | null = null;
+
+  for (const n of queue) {
+    // Réservation atomique : si deux appels arrivent en même temps, un seul envoie
+    const { data: claimed } = await db
+      .from("rsvp_notifications")
+      .update({ status: "envoi_en_cours", attempts: n.attempts + 1, last_attempt_at: new Date().toISOString() })
+      .eq("id", n.id)
+      .eq("attempts", n.attempts)
+      .select("id");
+    if (!claimed?.length) continue;
+
+    const guest: Guest = { ...current, ...(n.details?.guest ?? {}) };
+    const changes = n.details?.changes ?? [];
+    const isTicketMail = n.audience === "invite" && n.event !== "annulation";
+    let error: string | null = null;
+    let subject: string | null = null;
+    let recipient: string | null = n.audience === "organisateur" ? organizerEmail : (n.recipient ?? current.email);
+
+    if (configError) error = configError;
+    else if (!recipient) error = "Aucune adresse e-mail pour cette inscription";
+    else if (isTicketMail && cancelled) error = "Réservation annulée entre-temps : e-mail non envoyé";
+    else if (!fromAdmin && sentLastHour >= HOURLY_LIMIT) error = "Trop de notifications en peu de temps : envoi suspendu";
+    else {
+      try {
+        const mail =
+          n.audience === "organisateur"
+            ? organizerMail(n.event, guest, changes, n.details?.at, `${siteUrl}/admin?fiche=${current.id}`, capacity)
+            : guestMail(n.event, guest, changes, current.ticket_token, siteUrl);
+        subject = mail.subject;
+        await send(recipient, n.audience === "organisateur" ? fromName : guest.guest_name, mail);
+        sentLastHour++;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        error = /^(Brevo|Gmail|Adresse|Compte|Quota|Envoi refusé)/.test(message) ? message : `Erreur d'envoi : ${message}`;
+      }
+    }
+    recipient = recipient ?? null;
+
+    await db
+      .from("rsvp_notifications")
+      .update(
+        error
+          ? { status: "echec", error: error.slice(0, 500), recipient, subject }
+          : { status: "envoye", error: null, sent_at: new Date().toISOString(), recipient, subject },
+      )
+      .eq("id", n.id);
+    results.push({ event: n.event, audience: n.audience, status: error ? "echec" : "envoye", ...(error ? { error } : {}) });
+    if (isTicketMail) guestOutcome = error ? { ok: false, error } : { ok: true };
+  }
+
+  // Le statut affiché dans l'administration suit le dernier e-mail adressé à l'invité
+  if (guestOutcome) {
+    await db
+      .from("rsvp_responses")
+      .update(
+        guestOutcome.ok
+          ? { email_status: "envoye", email_sent_at: new Date().toISOString(), email_error: null, email_attempts: current.email_attempts + 1, email_last_attempt_at: new Date().toISOString() }
+          : { email_status: "echec", email_error: (guestOutcome.error ?? "").slice(0, 500), email_attempts: current.email_attempts + 1, email_last_attempt_at: new Date().toISOString() },
+      )
+      .eq("id", current.id);
+  }
+
+  if (results.length === 0) return json({ status: current.email_status, skipped: "envoi déjà en cours" });
+  const failed = results.filter((r) => r.status === "echec");
+  if (failed.length === 0) return json({ status: "envoye", results });
+  return json({ status: "echec", error: failed[0].error, results }, configError ? 500 : 502);
 });

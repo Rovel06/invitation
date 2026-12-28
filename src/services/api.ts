@@ -1,5 +1,5 @@
 import { supabase } from "@/db/supabase";
-import type { GuestRsvp, RsvpFormData, RsvpHistoryEntry, RsvpResponse, TicketData } from "@/types/types";
+import type { GuestRsvp, RsvpFormData, RsvpHistoryEntry, RsvpNotification, RsvpResponse, TicketData } from "@/types/types";
 
 /* ------------------------------------------------------------------ */
 /* Public : formulaire RSVP et billet                                  */
@@ -110,6 +110,18 @@ export async function listRsvpHistory(rsvpId: string): Promise<RsvpHistoryEntry[
   return (data ?? []) as RsvpHistoryEntry[];
 }
 
+/** E-mails envoyés ou à envoyer pour une inscription, du plus récent au plus ancien. */
+export async function listRsvpNotifications(rsvpId: string): Promise<RsvpNotification[]> {
+  const { data, error } = await supabase
+    .from("rsvp_notifications")
+    .select("id,rsvp_id,event,audience,recipient,subject,status,error,attempts,created_at,sent_at")
+    .eq("rsvp_id", rsvpId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as RsvpNotification[];
+}
+
 export type RsvpPatch = Partial<
   Pick<
     RsvpResponse,
@@ -120,7 +132,6 @@ export type RsvpPatch = Partial<
     | "drink_preference"
     | "relationship"
     | "attending"
-    | "guest_count"
     | "message"
     | "admin_notes"
     | "reservation_status"
@@ -135,6 +146,7 @@ export async function updateRsvp(id: string, patch: RsvpPatch): Promise<RsvpResp
   const { data, error } = await supabase.from("rsvp_responses").update(clean).eq("id", id).select("*").single();
   if (error) {
     if (/duplicate key|unique/i.test(error.message)) throw new Error("Cette adresse e-mail est déjà utilisée par une autre inscription.");
+    if (/places disponibles insuffisant/i.test(error.message)) throw new Error(error.message);
     throw new Error(error.message);
   }
   return data as RsvpResponse;
