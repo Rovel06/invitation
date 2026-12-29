@@ -425,6 +425,28 @@
   }
 }
 
+/* Pluie dense (section Réponse) : même chute, avec un sens et une amplitude de rotation propres à chaque pétale */
+.petal-rain .petal-dense {
+  animation-name: petal-fall-dense;
+}
+@keyframes petal-fall-dense {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(var(--drift), 25vh, 0) rotate(calc(var(--spin) * 0.25));
+  }
+  50% {
+    transform: translate3d(0, 55vh, 0) rotate(calc(var(--spin) * 0.5));
+  }
+  75% {
+    transform: translate3d(calc(var(--drift) * -0.6), 85vh, 0) rotate(calc(var(--spin) * 0.75));
+  }
+  100% {
+    transform: translate3d(0, 115vh, 0) rotate(var(--spin));
+  }
+}
+
 /* Battement léger d'un cœur */
 .heart-beat {
   animation: heart-beat 2.8s ease-in-out infinite;

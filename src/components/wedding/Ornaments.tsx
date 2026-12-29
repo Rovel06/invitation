@@ -485,10 +485,63 @@ const PETALS = [
   { left: 69, size: 9, duration: 29, delay: -25, drift: -25, opacity: 0.4 },
 ];
 
-export function PetalRain({ count = 12, className = "" }: { count?: number; className?: string }) {
+type Petal = {
+  left: number;
+  size: number;
+  duration: number;
+  delay: number;
+  drift: number;
+  opacity: number;
+  spin?: number;
+};
+
+/* Pluie dense : pétales répartis sur toute la largeur (une colonne par pétale, légèrement décalée),
+   avec taille, vitesse, dérive, rotation et opacité variées. Tirage fixe, identique à chaque rendu. */
+function densePetals(total: number): Petal[] {
+  let seed = 20270703;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  const columns = Array.from({ length: total }, (_, i) => i);
+  // colonnes mélangées : les pétales masqués sur petit écran restent répartis sur la largeur
+  for (let i = total - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [columns[i], columns[j]] = [columns[j], columns[i]];
+  }
+  return columns.map((column) => {
+    const duration = 11 + rand() * 12;
+    return {
+      left: Math.round(((column + 0.15 + rand() * 0.7) / total) * 1000) / 10,
+      size: Math.round(7 + rand() * 10),
+      duration: Math.round(duration * 10) / 10,
+      // départ négatif étalé sur tout le cycle : la pluie est déjà installée et ne s'interrompt jamais
+      delay: -Math.round(rand() * duration * 10) / 10,
+      drift: Math.round((rand() < 0.5 ? -1 : 1) * (18 + rand() * 42)),
+      opacity: Math.round((0.35 + rand() * 0.45) * 100) / 100,
+      spin: Math.round((rand() < 0.5 ? -1 : 1) * (200 + rand() * 340)),
+    };
+  });
+}
+
+const DENSE_PETALS = densePetals(34);
+/** Nombre de pétales conservés sur petit écran en pluie dense. */
+const DENSE_MOBILE = 20;
+
+export function PetalRain({
+  count = 12,
+  dense = false,
+  className = "",
+}: {
+  count?: number;
+  /** Pluie fournie qui suit l'écran pendant le défilement (section Réponse). */
+  dense?: boolean;
+  className?: string;
+}) {
   const id = useSvgId("petal");
-  return (
-    <div aria-hidden="true" className={`petal-rain no-print pointer-events-none absolute inset-0 overflow-hidden ${className}`}>
+  const petals: Petal[] = dense ? DENSE_PETALS : PETALS.slice(0, count);
+  const body = (
+    <>
       <svg width="0" height="0" className="absolute">
         <defs>
           <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
@@ -498,10 +551,10 @@ export function PetalRain({ count = 12, className = "" }: { count?: number; clas
           </linearGradient>
         </defs>
       </svg>
-      {PETALS.slice(0, count).map((p) => (
+      {petals.map((p, i) => (
         <span
           key={`${p.left}-${p.delay}`}
-          className="petal"
+          className={dense ? `petal petal-dense${i >= DENSE_MOBILE ? " max-sm:!hidden" : ""}` : "petal"}
           style={
             {
               left: `${p.left}%`,
@@ -511,6 +564,7 @@ export function PetalRain({ count = 12, className = "" }: { count?: number; clas
               animationDuration: `${p.duration}s`,
               animationDelay: `${p.delay}s`,
               "--drift": `${p.drift}px`,
+              ...(p.spin ? { "--spin": `${p.spin}deg` } : {}),
             } as CSSProperties
           }
         >
@@ -520,6 +574,19 @@ export function PetalRain({ count = 12, className = "" }: { count?: number; clas
           </svg>
         </span>
       ))}
+    </>
+  );
+  if (dense) {
+    // Le cadre collant garde la pluie à la hauteur de l'écran tout au long d'une section plus haute que lui
+    return (
+      <div aria-hidden="true" className={`petal-rain no-print pointer-events-none absolute inset-0 ${className}`}>
+        <div className="sticky top-0 h-[100dvh] overflow-hidden">{body}</div>
+      </div>
+    );
+  }
+  return (
+    <div aria-hidden="true" className={`petal-rain no-print pointer-events-none absolute inset-0 overflow-hidden ${className}`}>
+      {body}
     </div>
   );
 }

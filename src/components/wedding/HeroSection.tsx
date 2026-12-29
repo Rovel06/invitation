@@ -69,7 +69,7 @@ export default function HeroSection() {
       </div>
 
       {/* Pétales qui tombent et bouquets de roses argentés dans les angles */}
-      <PetalRain className="z-[15]" />
+      <PetalRain dense className="z-[15]" />
       <FloralSprig
         tone="dark"
         className="absolute bottom-0 left-0 z-[12] w-40 opacity-75 sm:w-64 lg:w-80"

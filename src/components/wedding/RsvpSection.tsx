@@ -457,7 +457,7 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
   return (
     <section
       id="rsvp"
-      className="no-print relative overflow-hidden px-5 py-20 sm:px-8 sm:py-28"
+      className="no-print relative overflow-clip px-5 py-20 sm:px-8 sm:py-28"
       style={{
         background:
           "hsl(var(--bleu-nuit))",
@@ -471,7 +471,7 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
             "radial-gradient(70% 100% at 50% 0%, hsl(var(--bleu-2) / 0.18), transparent 70%)",
         }}
       />
-      <PetalRain count={6} />
+      <PetalRain dense />
       <FloralCorners variant={4} />
       <SectionReveal className="relative mx-auto max-w-sm text-center sm:max-w-2xl">
         <WeddingRings width={88} className="mx-auto mb-4" />
