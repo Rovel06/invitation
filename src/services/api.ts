@@ -41,6 +41,8 @@ export async function submitRsvp(data: RsvpFormData, update = false): Promise<Su
       p_guest_count: data.guest_count,
       p_message: data.message?.trim() || null,
       p_update: update,
+      // seconde boisson : transmise uniquement pour un couple
+      ...(data.status.trim() === "M. & Mme" ? { p_drink_preference_2: data.drink_preference_2?.trim() ?? "" } : {}),
     });
     if (error) return { result: "error", error: error.message };
     return res as SubmitResult;
@@ -141,6 +143,7 @@ export type RsvpPatch = Partial<
     | "email"
     | "phone_number"
     | "drink_preference"
+    | "drink_preference_2"
     | "relationship"
     | "attending"
     | "message"

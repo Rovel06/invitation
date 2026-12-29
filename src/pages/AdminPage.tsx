@@ -144,6 +144,7 @@ const HISTORY_FIELDS: [keyof RsvpHistoryEntry["previous"], string][] = [
   ["guest_count", "Places"],
   ["relationship", "Relation"],
   ["drink_preference", "Boisson"],
+  ["drink_preference_2", "Boisson (personne 2)"],
   ["message", "Message"],
 ];
 
@@ -673,10 +674,19 @@ function Detail({
           </div>
           <div>
             <label htmlFor="d-drink" className="field-label">
-              Boisson souhaitée
+              {seatsFor(value.status) === 2 ? "Boisson souhaitée - Personne 1" : "Boisson souhaitée"}
             </label>
-            <input id="d-drink" className="field" value={value.drink_preference ?? ""} onChange={(e) => set("drink_preference", e.target.value)} />
+            <input id="d-drink" className="field" maxLength={80} value={value.drink_preference ?? ""} onChange={(e) => set("drink_preference", e.target.value)} />
           </div>
+          {/* Couple : chaque personne a sa boisson. Pour une personne seule, la base ne garde que la première. */}
+          {seatsFor(value.status) === 2 && (
+            <div>
+              <label htmlFor="d-drink-2" className="field-label">
+                Boisson souhaitée - Personne 2
+              </label>
+              <input id="d-drink-2" className="field" maxLength={80} placeholder="Non précisée" value={value.drink_preference_2 ?? ""} onChange={(e) => set("drink_preference_2", e.target.value)} />
+            </div>
+          )}
           <div className="sm:col-span-2">
             <label htmlFor="d-message" className="field-label">
               Message aux mariés
@@ -846,10 +856,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   };
 
   function exportCsv() {
-    const head = ["Statut", "Nom", "E-mail", "Téléphone", "Réservation", "Participants", "Relation", "Boisson", "Message", "Billet", "Table", "Sièges", "Sièges attribués le", "Billet envoyé le", "Inscrit le", "Modifié le", "Annulée le"];
+    const head = ["Statut", "Nom", "E-mail", "Téléphone", "Réservation", "Participants", "Relation", "Boisson (personne 1)", "Boisson (personne 2)", "Message", "Billet", "Table", "Sièges", "Sièges attribués le", "Billet envoyé le", "Inscrit le", "Modifié le", "Annulée le"];
     const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = filtered.map((r) =>
-      [r.status, r.guest_name, r.email, r.phone_number, STATE_LABEL[rowState(r)], rowState(r) === "confirmee" ? r.guest_count : 0, r.relationship, r.drink_preference, r.message, ...ticketCells(r), fmtDate(r.created_at), fmtDate(r.updated_at), r.cancelled_at ? fmtDate(r.cancelled_at) : ""]
+      [r.status, r.guest_name, r.email, r.phone_number, STATE_LABEL[rowState(r)], rowState(r) === "confirmee" ? r.guest_count : 0, r.relationship, r.drink_preference, seatsFor(r.status) === 2 ? r.drink_preference_2 : "", r.message, ...ticketCells(r), fmtDate(r.created_at), fmtDate(r.updated_at), r.cancelled_at ? fmtDate(r.cancelled_at) : ""]
         .map(cell)
         .join(";"),
     );

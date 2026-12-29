@@ -1,0 +1,14 @@
+{
+  "_commentaire": "Reprise d'une base existante : pour chaque migration historique, une expression SQL (lecture seule) qui vaut true quand la migration est déjà présente dans la base. Sert à 'npm run db:baseline' et empêche de rejouer une migration déjà appliquée à la main. Les nouvelles migrations n'ont pas besoin d'entrée ici.",
+  "00001": "to_regclass('public.rsvp_responses') is not null",
+  "00002": "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'rsvp_responses' and column_name = 'drink_preference')",
+  "00003": "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'rsvp_responses' and column_name = 'status')",
+  "00004": "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'rsvp_responses' and column_name = 'phone_number')",
+  "00005": "exists (select 1 from storage.buckets where id = 'media')",
+  "00006": "to_regclass('public.admin_users') is not null",
+  "00007": "to_regclass('public.rsvp_history') is not null",
+  "00008": "to_regclass('public.rsvp_notifications') is not null",
+  "00009": "to_regclass('public.seating_tables') is not null",
+  "00010": "to_regprocedure('public.seating_ticket_clear(uuid)') is not null",
+  "00011": "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'rsvp_responses' and column_name = 'drink_preference_2')"
+}

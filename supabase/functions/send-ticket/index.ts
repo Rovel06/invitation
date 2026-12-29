@@ -74,6 +74,8 @@ type Guest = {
   email: string | null;
   phone_number?: string | null;
   drink_preference?: string | null;
+  /** Boisson de la seconde personne d'un couple « M. & Mme » */
+  drink_preference_2?: string | null;
   relationship?: string | null;
   attending: boolean;
   guest_count: number;
@@ -371,7 +373,13 @@ function organizerMail(
     ["Places demandées", String(seats(g))],
     ["Placement", seating],
     ["Relation avec le couple", dash(g.relationship)],
-    ["Boisson souhaitée", dash(g.drink_preference)],
+    // un couple choisit deux boissons, une par personne
+    ...(seatsNeeded(g) === 2
+      ? ([
+          ["Boisson souhaitée - Personne 1", dash(g.drink_preference)],
+          ["Boisson souhaitée - Personne 2", dash(g.drink_preference_2)],
+        ] as [string, string][])
+      : ([["Boisson souhaitée", dash(g.drink_preference)]] as [string, string][])),
     ["Message aux mariés", dash(g.message)],
     ["Date et heure", fmtDate(at)],
   ];
@@ -423,7 +431,7 @@ Deno.serve(async (req) => {
 
   const db = createClient(url, serviceKey, { auth: { persistSession: false } });
   const columns =
-    "id,status,guest_name,email,phone_number,drink_preference,relationship,attending,guest_count,message,ticket_token,email_status,email_attempts,reservation_status";
+    "id,status,guest_name,email,phone_number,drink_preference,drink_preference_2,relationship,attending,guest_count,message,ticket_token,email_status,email_attempts,reservation_status";
   let row: Row | null = null;
   let fromAdmin = false;
 

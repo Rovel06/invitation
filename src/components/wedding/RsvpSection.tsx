@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import DrinkField, { type DrinkChoice, drinkFromSaved, drinkProblem, drinkValue, EMPTY_DRINK } from "@/components/wedding/DrinkField";
 import { cancelRsvp, findRsvp, requestTicketEmail, submitRsvp } from "@/services/api";
 import type { GuestRsvp, RsvpFormData } from "@/types/types";
 import { Button } from "@/components/ui/button";
@@ -30,8 +31,6 @@ type Attending = "yes" | "no" | null;
 type Mode = "new" | "view" | "edit" | "cancelled";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** Boissons proposées telles quelles dans la liste (les autres passent par « Autre ») */
-const LISTED_DRINKS = ["Eau", "Jus de fruits", "Coca-Cola", "Whisky", "Champagne"];
 /** Adresse mémorisée sur cet appareil pour retrouver l'inscription à la prochaine visite */
 const STORAGE_KEY = "rsvp-email";
 
@@ -57,9 +56,9 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [drinkPreference, setDrinkPreference] = useState("");
-  const [customDrink, setCustomDrink] = useState("");
-  const [beerPreference, setBeerPreference] = useState("");
+  const [drink, setDrink] = useState<DrinkChoice>(EMPTY_DRINK);
+  /** Boisson de la seconde personne : demandée uniquement pour « M. & Mme » */
+  const [drink2, setDrink2] = useState<DrinkChoice>(EMPTY_DRINK);
   const [relationship, setRelationship] = useState("");
   const [attending, setAttending] = useState<Attending>(null);
   const [message, setMessage] = useState("");
@@ -70,6 +69,7 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
   const [emailError, setEmailError] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [drinkError, setDrinkError] = useState("");
+  const [drink2Error, setDrink2Error] = useState("");
   const [relationshipError, setRelationshipError] = useState("");
   const [attendingError, setAttendingError] = useState("");
   const [sentTo, setSentTo] = useState("");
@@ -89,21 +89,19 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
     setEmailError("");
     setPhoneError("");
     setDrinkError("");
+    setDrink2Error("");
     setRelationshipError("");
     setAttendingError("");
   }
 
   /** Remplit le formulaire avec une inscription enregistrée */
   function fill(g: GuestRsvp) {
-    const drink = g.drink_preference ?? "";
-    const listed = LISTED_DRINKS.includes(drink);
     setStatus(g.status ?? "");
     setName(g.guest_name);
     setEmail(g.email);
     setPhone(g.phone_number ?? "");
-    setDrinkPreference(listed ? drink : drink ? "Autre" : "");
-    setCustomDrink(listed ? "" : drink);
-    setBeerPreference("");
+    setDrink(drinkFromSaved(g.drink_preference));
+    setDrink2(drinkFromSaved(g.drink_preference_2));
     setRelationship(g.relationship ?? "");
     setAttending(g.attending ? "yes" : "no");
     setMessage(g.message ?? "");
@@ -127,9 +125,8 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
     setName("");
     setEmail("");
     setPhone("");
-    setDrinkPreference("");
-    setCustomDrink("");
-    setBeerPreference("");
+    setDrink(EMPTY_DRINK);
+    setDrink2(EMPTY_DRINK);
     setRelationship("");
     setAttending(null);
     setMessage("");
@@ -233,7 +230,8 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
   /** Réactive une réservation annulée en réutilisant la même inscription */
   async function handleReactivate() {
     if (!saved) return;
-    const complete = saved.status && saved.phone_number && saved.drink_preference && saved.relationship;
+    const complete =
+      saved.status && saved.phone_number && saved.drink_preference && saved.relationship && (seatsFor(saved.status) === 1 || saved.drink_preference_2);
     if (!complete) {
       setMode("edit");
       toast.info("Complétez vos informations puis enregistrez pour réactiver votre réservation.");
@@ -246,6 +244,7 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
         email: saved.email,
         phone_number: saved.phone_number ?? "",
         drink_preference: saved.drink_preference ?? "",
+        drink_preference_2: saved.drink_preference_2 ?? undefined,
         relationship: saved.relationship ?? "",
         attending: saved.attending,
         guest_count: seatsFor(saved.status),
@@ -368,21 +367,16 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
       valid = false;
     }
 
-    const effectiveDrink =
-      drinkPreference === "Autre"
-        ? customDrink.trim()
-        : drinkPreference === "Bières"
-          ? beerPreference.trim()
-          : drinkPreference.trim();
-
+    // Un couple choisit deux boissons, indépendantes l'une de l'autre ; une personne seule, une seule
+    const couple = seatsFor(status.trim()) === 2;
+    const effectiveDrink = drinkValue(drink);
+    const effectiveDrink2 = couple ? drinkValue(drink2) : "";
     if (!effectiveDrink) {
-      setDrinkError(
-        drinkPreference === "Autre"
-          ? "Veuillez préciser votre boisson souhaitée."
-          : drinkPreference === "Bières"
-            ? "Veuillez préciser votre bière préférée."
-            : "Veuillez choisir votre boisson souhaitée.",
-      );
+      setDrinkError(drinkProblem(drink, couple ? 1 : undefined));
+      valid = false;
+    }
+    if (couple && !effectiveDrink2) {
+      setDrink2Error(drinkProblem(drink2, 2));
       valid = false;
     }
 
@@ -403,6 +397,7 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
       email: mode === "edit" && saved ? saved.email : trimmedEmail,
       phone_number: trimmedPhone,
       drink_preference: effectiveDrink,
+      drink_preference_2: couple ? effectiveDrink2 : undefined,
       relationship: relationship.trim(),
       attending: attending === "yes",
       // indicatif : les places sont recalculées par la base selon le statut
@@ -417,6 +412,7 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
         payload.guest_name === saved.guest_name &&
         payload.phone_number === (saved.phone_number ?? "") &&
         payload.drink_preference === (saved.drink_preference ?? "") &&
+        (payload.drink_preference_2 ?? "") === (saved.drink_preference_2 ?? "") &&
         payload.relationship === (saved.relationship ?? "") &&
         payload.attending === saved.attending &&
         (payload.message ?? "") === (saved.message ?? "");
@@ -774,74 +770,37 @@ export default function RsvpSection({ footer }: { footer?: ReactNode } = {}) {
 
               </div>
 
-              <div>
-                <label htmlFor="drink_preference" className="field-label">
-                  Boisson souhaitée{required}
-                </label>
-                <select
-                  id="drink_preference"
-                  value={drinkPreference}
-                  onChange={(e) => {
-                    const nextValue = e.target.value;
-                    setDrinkPreference(nextValue);
-                    if (nextValue !== "Autre") {
-                      setCustomDrink("");
-                    }
-                    if (nextValue !== "Bières") {
-                      setBeerPreference("");
-                    }
+              {seatsFor(status) === 2 ? (
+                <div className="grid gap-5 sm:grid-cols-2" data-testid="couple-drinks">
+                  <DrinkField
+                    person={1}
+                    value={drink}
+                    onChange={(next) => {
+                      setDrink(next);
+                      setDrinkError("");
+                    }}
+                    error={drinkError}
+                  />
+                  <DrinkField
+                    person={2}
+                    value={drink2}
+                    onChange={(next) => {
+                      setDrink2(next);
+                      setDrink2Error("");
+                    }}
+                    error={drink2Error}
+                  />
+                </div>
+              ) : (
+                <DrinkField
+                  value={drink}
+                  onChange={(next) => {
+                    setDrink(next);
                     setDrinkError("");
                   }}
-                  className="field"
-                >
-                  <option value="">Choisir une boisson</option>
-                  <option value="Eau">Eau</option>
-                  <option value="Jus de fruits">Jus de fruits</option>
-                  <option value="Coca-Cola">Coca-Cola</option>
-                  <option value="Bières">Bières</option>
-                  <option value="Whisky">Whisky</option>
-                  <option value="Champagne">Champagne</option>
-                  <option value="Autre">Autre</option>
-                </select>
-
-                {drinkPreference === "Autre" && (
-                  <div className="pt-3">
-                    <label htmlFor="custom_drink" className="field-label">
-                      Précisez votre boisson{required}
-                    </label>
-                    <input
-                      id="custom_drink"
-                      value={customDrink}
-                      onChange={(e) => {
-                        setCustomDrink(e.target.value);
-                        setDrinkError("");
-                      }}
-                      placeholder="Ex. Mojito, vin rouge..."
-                      className="field"
-                    />
-                  </div>
-                )}
-
-                {drinkPreference === "Bières" && (
-                  <div className="pt-3">
-                    <label htmlFor="beer_preference" className="field-label">
-                      Précisez votre bière préférée{required}
-                    </label>
-                    <input
-                      id="beer_preference"
-                      value={beerPreference}
-                      onChange={(e) => {
-                        setBeerPreference(e.target.value);
-                        setDrinkError("");
-                      }}
-                      placeholder="Ex. Heineken, Primus..."
-                      className="field"
-                    />
-                  </div>
-                )}
-
-                {errorText(drinkError)}
-              </div>
+                  error={drinkError}
+                />
+              )}
 
               <fieldset>
                 <legend className="field-label">

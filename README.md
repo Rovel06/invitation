@@ -86,6 +86,73 @@ Alternatively, use the official installer: Visit the Node.js official website. D
 
 Configure environment variables and install relevant dependencies.If you need to use a database, please use the official version of Supabase.
 
+## Migrations de la base de données (Supabase)
+
+Les migrations SQL sont dans `supabase/migrations/`, numérotées dans l'ordre d'exécution (`00001_...sql`, `00002_...sql`, etc.). Une seule commande applique toutes celles qui ne l'ont pas encore été, sans passer par l'éditeur SQL de Supabase :
+
+```bash
+npm run db:migrate
+```
+
+Le script `scripts/migrate.mjs` s'appuie sur le CLI officiel Supabase (`supabase db push`) et sur sa table de suivi `supabase_migrations.schema_migrations`. Il n'y a rien à installer : le CLI est téléchargé par `npx` au premier lancement (Node.js 20 ou plus).
+
+### Commandes
+
+| Commande | Effet |
+| --- | --- |
+| `npm run db:status` | Affiche l'état de chaque migration. Lecture seule. |
+| `npm run db:migrate -- --dry-run` | Montre ce qui serait appliqué. Lecture seule. |
+| `npm run db:migrate` | Sauvegarde les données puis applique les migrations en attente, dans l'ordre. |
+| `npm run db:baseline` | À lancer une seule fois sur une base déjà migrée à la main : enregistre dans le suivi les migrations déjà présentes, sans les exécuter. |
+
+Options : `--dry-run` (simulation), `--no-backup` (pas de sauvegarde), `--local` (base locale du CLI, demande Docker et `npx supabase start`).
+
+### Accès à la base
+
+Les accès viennent uniquement de variables d'environnement, jamais du code. En local, elles peuvent être placées dans un fichier `.env.migrations` (ignoré par Git), à créer à partir de `.env.migrations.example`.
+
+| Variable | Rôle |
+| --- | --- |
+| `SUPABASE_PROJECT_REF` | Référence du projet Supabase. Facultative sur un poste où `npx supabase link` a été fait. |
+| `SUPABASE_ACCESS_TOKEN` | Jeton d'accès personnel. Facultatif sur un poste où `npx supabase login` a été fait ; obligatoire en CI et en production. |
+| `SUPABASE_DB_PASSWORD` | Facultatif : mot de passe de la base. |
+| `SUPABASE_DB_URL` | À la place du projet : URL Postgres complète (base hors Supabase hébergé). |
+
+Pour viser un autre environnement (développement, production), changez seulement ces variables : le script et les fichiers de migration sont les mêmes.
+
+### Première mise en service sur une base existante
+
+La base de production a été migrée à la main jusqu'ici : le suivi ne connaît donc aucune migration. Avant la première utilisation :
+
+```bash
+npm run db:status      # vérifie ce qui est déjà présent dans la base
+npm run db:baseline    # enregistre ces migrations dans le suivi, sans les exécuter
+npm run db:migrate     # applique ce qui reste
+```
+
+`db:baseline` contrôle la présence réelle de chaque migration historique dans la base (requêtes en lecture seule décrites dans `supabase/migrations.baseline.json`). Tant que cette étape n'est pas faite, `db:migrate` refuse de travailler plutôt que de rejouer des migrations déjà appliquées. Sur une base vide, `db:migrate` suffit.
+
+### Ajouter une migration
+
+1. Créez `supabase/migrations/<numéro suivant>_<nom>.sql` (même nombre de chiffres que les précédentes, par exemple `00012_ma_migration.sql`).
+2. Vérifiez avec `npm run db:migrate -- --dry-run`, puis appliquez avec `npm run db:migrate`.
+
+Une migration appliquée ne doit plus être modifiée : pour corriger, ajoutez une nouvelle migration. Si une migration dépend d'une autre, donnez-lui un numéro supérieur.
+
+### Sécurités
+
+- Avant toute modification, le script relit l'état réel de la base et s'arrête s'il est incohérent : migration déjà présente mais non suivie, migration suivie dont le fichier manque, numéro en double, migration plus ancienne que la dernière appliquée.
+- Chaque migration s'exécute dans une transaction : en cas d'erreur elle est annulée en entier, le processus s'arrête et les suivantes ne sont pas exécutées. Après correction, `npm run db:migrate` reprend à la migration en échec.
+- Une migration enregistrée dans le suivi n'est jamais exécutée une seconde fois.
+- Le script ne supprime ni ne réinitialise aucune donnée. `supabase db reset` n'est jamais utilisé et ne doit pas l'être en production.
+- Le rapport final liste les migrations détectées, déjà appliquées, exécutées, en échec et non exécutées. Le code de sortie est différent de zéro en cas d'arrêt ou d'échec.
+
+### Sauvegarde et retour arrière
+
+- Avant d'appliquer, `db:migrate` copie les données du schéma `public` dans `backups/<date>_avant_<numéro>/`, un fichier JSON par table. Ce dossier contient des données personnelles : il est ignoré par Git et ne doit pas être partagé.
+- Cette copie couvre les données, pas la structure : la structure se reconstruit à partir des fichiers de migration. Pour une sauvegarde complète restaurable telle quelle, utilisez `npx supabase db dump --remote=<référence> -f sauvegarde.sql` (demande Docker) ou les sauvegardes du tableau de bord Supabase selon votre offre.
+- Il n'y a pas de retour arrière automatique. Pour annuler l'effet d'une migration appliquée, écrivez une nouvelle migration qui le défait et, si des données ont été perdues, réinjectez-les depuis la sauvegarde.
+
 ## Learn More
 
 You can also check the help documentation: Download and Building the app（ [https://intl.cloud.baidu.com/en/doc/MIAODA/s/download-and-building-the-app-en](https://intl.cloud.baidu.com/en/doc/MIAODA/s/download-and-building-the-app-en)）to learn more detailed content.

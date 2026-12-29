@@ -4,6 +4,9 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.migrations.example
+# sauvegardes prises avant les migrations : données personnelles
+backups/
 supabase/.temp/
 
 .vercel

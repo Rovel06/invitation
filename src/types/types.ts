@@ -10,6 +10,8 @@ export interface RsvpResponse {
   email: string | null;
   phone_number: string | null;
   drink_preference: string | null;
+  /** Boisson de la seconde personne d'un couple « M. & Mme » (null sinon) */
+  drink_preference_2?: string | null;
   relationship: string | null;
   attending: boolean;
   guest_count: number;
@@ -35,6 +37,8 @@ export interface RsvpFormData {
   email: string;
   phone_number: string;
   drink_preference: string;
+  /** Seconde boisson, uniquement pour « M. & Mme » */
+  drink_preference_2?: string;
   relationship: string;
   attending: boolean | null;
   guest_count: number;
@@ -48,6 +52,8 @@ export interface GuestRsvp {
   email: string;
   phone_number: string | null;
   drink_preference: string | null;
+  /** Boisson de la seconde personne d'un couple « M. & Mme » (null sinon) */
+  drink_preference_2?: string | null;
   relationship: string | null;
   attending: boolean;
   guest_count: number;
@@ -75,6 +81,7 @@ export interface RsvpHistoryEntry {
       | "email"
       | "phone_number"
       | "drink_preference"
+      | "drink_preference_2"
       | "relationship"
       | "attending"
       | "guest_count"
