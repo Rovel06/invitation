@@ -203,6 +203,24 @@ export default function StorySection() {
   const timelineRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
+  const stepsEndRef = useRef<HTMLDivElement>(null);
+  const [pastSteps, setPastSteps] = useState(false);
+
+  // Fin des étapes : dès que la fin de la chronologie est remontée dans le tiers haut de l'écran,
+  // le sommaire s'efface ; il revient quand elle redescend sous cette ligne.
+  useEffect(() => {
+    const end = stepsEndRef.current;
+    if (!end) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const line = entry.rootBounds?.top ?? 0;
+        setPastSteps(!entry.isIntersecting && entry.boundingClientRect.top < line);
+      },
+      { root: end.closest<HTMLElement>("[data-screen]"), rootMargin: "-33% 0px 0px 0px" },
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, []);
 
   // Chapitre en cours de lecture
   useEffect(() => {
@@ -289,7 +307,7 @@ export default function StorySection() {
       />
       <FloralCorners variant={2} />
       {/* En-tête */}
-      <div className="relative z-10 px-6 pb-10 pt-28 text-center sm:pt-24">
+      <div className="relative z-10 px-6 pb-8 pt-28 text-center sm:pt-24">
         <SectionReveal className="relative mx-auto max-w-md">
           <p className="eyebrow" style={{ color: "hsl(var(--bleu-2))" }}>
             Il était une fois
@@ -350,7 +368,16 @@ export default function StorySection() {
       </div>
 
       {/* Sommaire des chapitres */}
-      <nav aria-label="Chapitres de notre histoire" className="no-print relative z-10 px-4 pb-10">
+      {/* Zone des étapes : le sommaire n'est collant qu'à l'intérieur de ce bloc. Il reste en haut
+          de l'écran pendant la lecture des chapitres, puis sort de l'écran avec la fin du bloc. */}
+      <div data-testid="story-steps">
+      <nav
+        aria-label="Chapitres de notre histoire"
+        data-hidden={pastSteps}
+        className={`no-print sticky top-0 z-20 mb-8 bg-transparent px-4 py-2 transition-[opacity,visibility] duration-300 ${
+          pastSteps ? "pointer-events-none invisible opacity-0" : "opacity-100"
+        }`}
+      >
         <div
           ref={chipsRef}
           className="mx-auto max-w-3xl overflow-x-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -415,7 +442,10 @@ export default function StorySection() {
           {STORY_CHAPTERS.map((chapter, i) => (
             <Chapter key={chapter.id} chapter={chapter} index={i} active={chapter.id === active} />
           ))}
+          <div ref={stepsEndRef} aria-hidden="true" className="absolute inset-x-0 bottom-0 h-px" />
         </div>
+      </div>
+
       </div>
 
       {/* Citation */}
