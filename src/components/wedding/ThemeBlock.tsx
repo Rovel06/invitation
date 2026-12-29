@@ -76,17 +76,29 @@ function CardTitle({
 
 function ColorCode() {
   const missing = EVENT_COLORS.some((c) => !c.hex);
+  // Cinq couleurs : une rangée sur tablette et ordinateur, deux rangées centrées (3 + 2) sur mobile
+  // pour que les libellés restent lisibles
+  const five = EVENT_COLORS.length === 5;
   return (
     <div className="paper-card avoid-break flex flex-col p-5 sm:p-7">
       <CardTitle icon={Palette} eyebrow="Code couleur" title="Nos couleurs" />
       <ul
-        className="my-auto grid gap-3 py-6 sm:gap-4"
-        style={{ gridTemplateColumns: `repeat(${Math.min(EVENT_COLORS.length, 4)}, minmax(0, 1fr))` }}
+        className={`my-auto grid gap-3 py-6 sm:gap-4 ${five ? "grid-cols-6 sm:grid-cols-5" : ""}`}
+        style={
+          five
+            ? undefined
+            : { gridTemplateColumns: `repeat(${Math.min(EVENT_COLORS.length, 4)}, minmax(0, 1fr))` }
+        }
       >
         {EVENT_COLORS.map((c, i) => {
           const label = c.name ?? `Couleur ${i + 1}`;
           return (
-            <li key={`${label}-${i}`} className="text-center">
+            <li
+              key={`${label}-${i}`}
+              className={`text-center ${
+                five ? `col-span-2 sm:col-span-1 ${i === 3 ? "col-start-2 sm:col-start-auto" : ""}` : ""
+              }`}
+            >
               <div
                 className="relative mx-auto aspect-[3/4] w-full max-w-[7rem] overflow-hidden rounded-t-full rounded-b-2xl"
                 style={

@@ -18,6 +18,8 @@ export interface StoryChapter {
   tagline: string;
   text: string;
   photo?: string;
+  /** Cadrage de la photo dans son cadre (object-position CSS), par exemple "50% 20%" pour garder les visages */
+  photoPosition?: string;
   photoAlt: string;
 }
 
@@ -46,7 +48,9 @@ export const STORY_CHAPTERS: StoryChapter[] = [
     title: "La rencontre",
     tagline: "Le premier regard",
     text: "Tout a commencé par un hasard que nous appelons aujourd'hui le destin. Une rencontre simple, une conversation qui s'étire, et la certitude discrète que quelque chose venait de naître.",
-    photoAlt: "Photo de la rencontre d'Ariane Dora et Ghislain",
+    photo: "/images/histoire/rencontre.jpg",
+    photoPosition: "55% 40%",
+    photoAlt: "Ariane Dora et Ghislain joue contre joue, au début de leur histoire",
   },
   {
     id: "rendez-vous",
@@ -54,7 +58,9 @@ export const STORY_CHAPTERS: StoryChapter[] = [
     title: "Les premiers rendez-vous",
     tagline: "Apprendre à se connaître",
     text: "Des promenades, des repas qui durent, des fous rires partagés. Peu à peu, nos univers se sont rapprochés, nos familles se sont découvertes et nos projets ont commencé à se conjuguer au pluriel.",
-    photoAlt: "Photo des premiers rendez-vous du couple",
+    photo: "/images/histoire/premiers-rendez-vous.jpg",
+    photoPosition: "50% 22%",
+    photoAlt: "Ariane Dora et Ghislain souriants, lors de leurs premiers rendez-vous",
   },
   {
     id: "evidence",

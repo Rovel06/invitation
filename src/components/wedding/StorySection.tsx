@@ -29,9 +29,12 @@ function PhotoSlot({
   alt,
   shape = "rounded",
   label = "Votre photo ici",
+  position,
   className = "",
 }: {
   src?: string;
+  /** Cadrage de l'image dans le cadre (object-position) */
+  position?: string;
   alt: string;
   shape?: "rounded" | "arch";
   label?: string;
@@ -53,6 +56,7 @@ function PhotoSlot({
           src={src}
           alt={alt}
           loading="lazy"
+          style={position ? { objectPosition: position } : undefined}
           className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
         />
       ) : (
@@ -164,6 +168,7 @@ function Chapter({
 
         <PhotoSlot
           src={chapter.photo}
+          position={chapter.photoPosition}
           alt={chapter.photoAlt}
           shape={index % 2 === 0 ? "rounded" : "arch"}
           className={

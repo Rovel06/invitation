@@ -17,9 +17,12 @@ export const EVENT_THEME = {
  * Ajoutez ou retirez des lignes selon le nombre de couleurs retenues.
  */
 export const EVENT_COLORS: { name?: string; hex?: string }[] = [
-  { name: undefined, hex: undefined },
-  { name: undefined, hex: undefined },
-  { name: undefined, hex: undefined },
+  // Palette officielle fournie par les mariés : cinq bleus, du plus profond au plus clair
+  { name: undefined, hex: "#0644A7" },
+  { name: undefined, hex: "#2375B1" },
+  { name: undefined, hex: "#4197CA" },
+  { name: undefined, hex: "#64AEDB" },
+  { name: undefined, hex: "#A0CFED" },
 ];
 
 /**
